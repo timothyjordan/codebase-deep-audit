@@ -270,7 +270,7 @@ Once the user approves:
 
 ### C. Batch-Filing Approved Findings via Linear MCP or `linear` CLI
 
-Once `.audit/findings.json` is approved, prefer the Linear MCP tool directly (which passes strings without a shell). When using the `linear` CLI, **never** interpolate Markdown bodies inside shell strings or heredocs (quoted repo code can contain backticks, `$(...)`, or a literal `EOF` line). Instead, read directly from `findings.json` in Node.js and invoke `linear` via `execFileSync` (no shell):
+Once `.audit/findings.json` is approved, prefer the Linear MCP tool directly (which passes strings without a shell). When using the `linear` CLI, **never** interpolate Markdown bodies inside shell strings or heredocs (quoted repo code can contain backticks, `$(...)`, or a literal `EOF` line). Instead, render the body using the bundled `<skill-dir>/scripts/render-issue-body.mjs` script and invoke `linear` via `execFileSync` (no shell):
 
 ```bash
 # 1. Create a parent epic for each audit category
@@ -280,21 +280,21 @@ linear create \
   --description "Parent epic tracking verified data-layer findings from full codebase audit." \
   --state "Todo"
 
-# 2. Render the child issue directly from findings.json and pass via argv (no shell)
+# 2. Render the full self-contained issue body via render-issue-body.mjs and pass via argv
 node -e '
   const fs = require("node:fs");
   const { execFileSync } = require("node:child_process");
-  const [findingsPath, findingId, project, epicId] = process.argv.slice(1);
+  const [renderScript, findingsPath, findingId, project, epicId] = process.argv.slice(1);
   const doc = JSON.parse(fs.readFileSync(findingsPath, "utf8"));
-  const f = doc.findings.find((x) => x.id === findingId);
-  const locs = f.locations.map((l) => `- \`${l.file}:${l.lines}\``).join("\n");
-  const body = `## Evidence\n${f.evidence}\n\n## Affected Files\n${locs}\n\n## Verification Test\n${f.reproduction_or_test_idea}\n\n## Recommended Fix\n${f.recommended_fix}`;
+  const f = doc.findings.find((x) => x && x.id === findingId);
+  if (!f) throw new Error(`Finding not found: ${findingId}`);
+  const body = execFileSync(process.execPath, [renderScript, findingsPath, findingId], { encoding: "utf8" });
   execFileSync("linear", [
     "create", "--project", project, "--parent", epicId,
     "--title", `[${f.severity.toUpperCase()}] ${f.title}`,
     "--description", body, "--state", "Todo",
   ], { stdio: "inherit" });
-' "$FINDINGS_JSON" "AUD-001" "$PROJECT" "$EPIC_ID"
+' "<skill-dir>/scripts/render-issue-body.mjs" "$FINDINGS_JSON" "AUD-001" "$PROJECT" "$EPIC_ID"
 ```
 
 ---

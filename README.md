@@ -42,7 +42,8 @@ flowchart TD
         ├── SKILL.md                      # Master multi-stage orchestrator instructions
         ├── scripts/
         │   ├── prescan.sh                # Read-only Git forensics & optional CLI pre-scanner
-        │   └── validate-findings.mjs     # Zero-dependency JSON validator for ledger & findings
+        │   ├── validate-findings.mjs     # Zero-dependency JSON validator for ledger & findings
+        │   └── render-issue-body.mjs     # Shared universal issue body renderer for all trackers
         └── references/
             ├── lens-prompts.md           # Specialist checklists for all 6 audit lenses
             ├── verifier-and-consolidator.md  # Refute-or-Promote verifier & clustering rules
@@ -65,7 +66,7 @@ Copy `skills/codebase-deep-audit/` into your agent's skills directory (for examp
 None are strictly required—`prescan.sh` gracefully skips missing tools and reports coverage in `tool-status.tsv`—but installing any of these improves recall and reduces token spend:
 - **SAST:** `opengrep` or `semgrep`
 - **Secrets:** `gitleaks`
-- **Dependencies / IaC:** `trivy`, `npm audit`, `pip-audit`, `cargo-audit`, `govulncheck`
+- **Dependencies / IaC:** `trivy`, `npm audit`, `cargo-audit`, `govulncheck`, and `pip-audit` (opt-in via `--allow-repo-exec` when `requirements.txt` exists)
 - **CI/CD Security:** `zizmor`
 - **Clones & Dead Code:** `jscpd`, `vulture` & `ruff` (Python), and `knip` (JS/TS — opt-in via `--allow-repo-exec` because `knip` imports and executes repo config files; use only on trusted repos or in a sandbox)
 

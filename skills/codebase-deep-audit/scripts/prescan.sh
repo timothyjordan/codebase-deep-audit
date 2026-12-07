@@ -6,14 +6,30 @@ set -uo pipefail
 # Ensure all audit outputs (including redacted secret scan reports) are owner-only.
 umask 077
 
-ALLOW_REPO_EXEC="${ALLOW_REPO_EXEC:-0}"
-if [ "${1:-}" = "--allow-repo-exec" ]; then
-  ALLOW_REPO_EXEC=1
-  shift
-fi
+ALLOW_REPO_EXEC=0
+POSITIONAL=()
 
-REPO_ROOT="${1:-.}"
-OUT_DIR="${2:-./.audit/pre-scan}"
+for arg in "$@"; do
+  case "$arg" in
+    --allow-repo-exec)
+      ALLOW_REPO_EXEC=1
+      ;;
+    --help|-h)
+      echo "Usage: bash prescan.sh [--allow-repo-exec] <repo-root> <output-dir>"
+      exit 0
+      ;;
+    --*)
+      echo "ERROR: Unknown option '$arg'. Usage: bash prescan.sh [--allow-repo-exec] <repo-root> <output-dir>" >&2
+      exit 2
+      ;;
+    *)
+      POSITIONAL+=("$arg")
+      ;;
+  esac
+done
+
+REPO_ROOT="${POSITIONAL[0]:-.}"
+OUT_DIR="${POSITIONAL[1]:-./.audit/pre-scan}"
 
 # Resolve OUT_DIR to an absolute path BEFORE changing directory to REPO_ROOT.
 mkdir -p -m 700 "$OUT_DIR" || { echo "ERROR: Cannot create output directory $OUT_DIR" >&2; exit 1; }
@@ -129,7 +145,15 @@ if [ -f "package.json" ]; then
 fi
 
 if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ]; then
-  run_tool "pip-audit" "pip-audit" "pip-audit.json" pip-audit -f json
+  if [ -f "requirements.txt" ]; then
+    if [ "$ALLOW_REPO_EXEC" = "1" ]; then
+      run_tool "pip-audit" "pip-audit" "pip-audit.json" pip-audit -r requirements.txt -f json
+    else
+      printf "pip-audit\tskipped_executes_repo_code\t-\tpass --allow-repo-exec on trusted repos or in a sandbox (or rely on trivy)\n" >> "$TOOL_STATUS"
+    fi
+  else
+    printf "pip-audit\tskipped_no_requirements_txt\t-\tpyproject-only repo; never audit host python env (rely on trivy)\n" >> "$TOOL_STATUS"
+  fi
   run_tool "ruff" "ruff" "ruff.json" ruff check --output-format json .
   run_tool "vulture" "vulture" "vulture.txt" vulture .
 fi
