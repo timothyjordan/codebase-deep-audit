@@ -123,16 +123,31 @@ else
   printf "gitleaks\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
 fi
 
-# 3. SCA / IaC / Containers: Trivy
-run_tool "trivy" "trivy" "trivy.json" trivy fs --format json --quiet .
+# 3. SCA / IaC / Containers: Trivy (ignore repo trivy.yaml and pin explicit output path)
+if command -v trivy >/dev/null 2>&1; then
+  echo "==> Running trivy..."
+  if trivy fs --config /dev/null --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
+    printf "trivy\tran_ok\ttrivy.json\t\n" >> "$TOOL_STATUS"
+  else
+    rc=$?
+    printf "trivy\tran_findings_or_rc_%d\ttrivy.json\texit code %d (see trivy.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
+  fi
+else
+  printf "trivy\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
+fi
 
 # 4. GitHub Actions Security: zizmor
 if [ -d ".github/workflows" ]; then
   run_tool "zizmor" "zizmor" "zizmor.txt" zizmor .github/workflows
 fi
 
-# 5. Copy-Paste / Clone Detection: jscpd
-run_tool "jscpd" "jscpd" "jscpd.txt" jscpd --silent --reporters console --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.audit/**" .
+# 5. Copy-Paste / Clone Detection: jscpd (use explicit config outside repo to ignore .jscpd.json)
+if command -v jscpd >/dev/null 2>&1; then
+  printf '{"silent":true,"reporters":["console"]}\n' > "$OUT_DIR/.jscpd-config.json"
+  run_tool "jscpd" "jscpd" "jscpd.txt" jscpd --config "$OUT_DIR/.jscpd-config.json" --output "$OUT_DIR/jscpd-report" --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.audit/**" .
+else
+  printf "jscpd\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
+fi
 
 # 6. Ecosystem-specific dependency & dead-code checks
 if [ -f "package.json" ]; then
@@ -154,12 +169,15 @@ if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ]; then
   else
     printf "pip-audit\tskipped_no_requirements_txt\t-\tpyproject-only repo; never audit host python env (rely on trivy)\n" >> "$TOOL_STATUS"
   fi
-  run_tool "ruff" "ruff" "ruff.json" ruff check --output-format json .
+  run_tool "ruff" "ruff" "ruff.json" ruff check --isolated --output-format json .
   run_tool "vulture" "vulture" "vulture.txt" vulture .
 fi
 
-if [ -f "Cargo.toml" ]; then
-  run_tool "cargo-audit" "cargo" "cargo-audit.json" cargo audit --json
+if [ -f "Cargo.lock" ]; then
+  # Invoke cargo-audit directly (never `cargo audit`) so repo .cargo/config.toml aliases cannot shadow it.
+  run_tool "cargo-audit" "cargo-audit" "cargo-audit.json" cargo-audit audit --json -f Cargo.lock
+elif [ -f "Cargo.toml" ]; then
+  printf "cargo-audit\tskipped_no_cargo_lock\t-\tCargo.lock required for static audit without running cargo\n" >> "$TOOL_STATUS"
 fi
 
 if [ -f "go.mod" ]; then
