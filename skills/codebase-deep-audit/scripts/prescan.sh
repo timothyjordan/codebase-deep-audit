@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Deterministic, read-only pre-scan & Git forensics collector for codebase-deep-audit.
-# Usage: bash prescan.sh <repo-root> <output-dir>
+# Usage: bash prescan.sh [--allow-repo-exec] <repo-root> <output-dir>
 set -uo pipefail
 
 # Ensure all audit outputs (including redacted secret scan reports) are owner-only.
 umask 077
+
+ALLOW_REPO_EXEC="${ALLOW_REPO_EXEC:-0}"
+if [ "${1:-}" = "--allow-repo-exec" ]; then
+  ALLOW_REPO_EXEC=1
+  shift
+fi
 
 REPO_ROOT="${1:-.}"
 OUT_DIR="${2:-./.audit/pre-scan}"
@@ -115,7 +121,11 @@ run_tool "jscpd" "jscpd" "jscpd.txt" jscpd --silent --reporters console --ignore
 # 6. Ecosystem-specific dependency & dead-code checks
 if [ -f "package.json" ]; then
   run_tool "npm-audit" "npm" "npm-audit.json" npm audit --json
-  run_tool "knip" "knip" "knip.txt" knip --no-progress
+  if [ "$ALLOW_REPO_EXEC" = "1" ]; then
+    run_tool "knip" "knip" "knip.txt" knip --no-progress
+  else
+    printf "knip\tskipped_executes_repo_code\t-\tpass --allow-repo-exec on trusted repos or in a sandbox\n" >> "$TOOL_STATUS"
+  fi
 fi
 
 if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ]; then

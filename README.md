@@ -67,7 +67,7 @@ None are strictly required—`prescan.sh` gracefully skips missing tools and rep
 - **Secrets:** `gitleaks`
 - **Dependencies / IaC:** `trivy`, `npm audit`, `pip-audit`, `cargo-audit`, `govulncheck`
 - **CI/CD Security:** `zizmor`
-- **Clones & Dead Code:** `jscpd`, `knip` (JS/TS), `vulture` & `ruff` (Python)
+- **Clones & Dead Code:** `jscpd`, `vulture` & `ruff` (Python), and `knip` (JS/TS — opt-in via `--allow-repo-exec` because `knip` imports and executes repo config files; use only on trusted repos or in a sandbox)
 
 ---
 

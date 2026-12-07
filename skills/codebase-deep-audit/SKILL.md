@@ -48,8 +48,8 @@ Resolve all bundled script and reference paths relative to `<skill-dir>` (the di
    If the user said "run a full audit" without constraints, default to **whole repo, `standard` depth** and proceed without blocking.
 
 3. **Run deterministic pre-scan & Git forensics:**
-   Execute `bash <skill-dir>/scripts/prescan.sh <repo-root> <audit-dir>/pre-scan`.
-   - Captures: Git commit SHA, language/framework inventory, top 30 high-churn files, recent commit history, and outputs from whichever CLIs are installed (`opengrep`/`semgrep`, `gitleaks --redact`, `trivy`, `zizmor`, `jscpd`, `knip`, `vulture`, `ruff`, `npm audit`/`pip-audit`/`cargo audit`, `govulncheck`).
+   Execute `bash <skill-dir>/scripts/prescan.sh <repo-root> <audit-dir>/pre-scan` (pass `--allow-repo-exec` **only** on trusted repos or inside an isolated sandbox to enable tools like `knip` that import and execute repository JS/TS config files).
+   - Captures: Git commit SHA, language/framework inventory, top 30 high-churn files, recent commit history, and outputs from whichever static/parsing CLIs are installed (`opengrep`/`semgrep`, `gitleaks --redact`, `trivy`, `zizmor`, `jscpd`, `vulture`, `ruff`, `npm audit`/`pip-audit`/`cargo audit`, `govulncheck`, plus opt-in `knip`).
    - Do **not** fail if optional CLIs are missing; `prescan.sh` records every tool's status in `<audit-dir>/pre-scan/tool-status.tsv` so the final report transparently notes scanner coverage.
 
 ---
