@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { validateLedger, validateFindings } from "./validate-findings.mjs";
 
 const baseConfirmedFinding = () => ({
@@ -120,4 +125,23 @@ test("rejects rejected finding without disproved proof_rung or verifier_notes", 
   assert.ok(errors.some((e) => e.includes("rejected finding must have severity 'none'")));
   assert.ok(errors.some((e) => e.includes("rejected finding must have proof_rung 'disproved'")));
   assert.ok(errors.some((e) => e.includes("rejected finding must include 'verifier_notes'")));
+});
+
+test("CLI rejects invalid findings when invoked via a symlinked script path", () => {
+  const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "validate-findings.mjs");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "validate-findings-symlink-"));
+  try {
+    const symlinkPath = path.join(tmpDir, "validate-findings.mjs");
+    const invalidFile = path.join(tmpDir, "invalid-findings.json");
+    fs.symlinkSync(scriptPath, symlinkPath);
+    fs.writeFileSync(
+      invalidFile,
+      JSON.stringify({ repo_commit: "abc1234", findings: [{ id: "BAD-1", verdict: "confirmed", severity: "banana" }] }),
+    );
+    const res = spawnSync(process.execPath, [symlinkPath, "findings", invalidFile], { encoding: "utf8" });
+    assert.notEqual(res.status, 0, "expected non-zero exit code for invalid findings via symlink");
+    assert.match(res.stderr, /VALIDATION FAILED/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

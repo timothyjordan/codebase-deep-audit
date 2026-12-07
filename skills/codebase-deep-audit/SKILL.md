@@ -8,7 +8,7 @@ description: Orchestrate a multi-stage, multi-agent deep audit of an existing co
 Run a **read-only, evidence-backed, holistic audit** of an existing repository—ideal for codebases with unreviewed PR history, agentic/AI-generated code, or accumulated design and data-storage debt.
 
 > **Core Invariants**
-> 1. **Read-only by default:** Never modify tracked repository source files during the audit. Write all working state and reports to the audit output directory (default: `<repo>/.audit/<YYYY-MM-DD>-run-<N>/` if `.audit/` is gitignored, otherwise `/tmp/codebase-audit/<repo-name>/<YYYY-MM-DD>-run-<N>/` with `0700` permissions, or your session scratch directory).
+> 1. **Read-only by default:** Never modify tracked repository source files during the audit. Write all working state and reports to the audit output directory (default: `<repo>/.audit/<YYYY-MM-DD>-run-<N>/` if `.audit/` is gitignored, otherwise a per-user directory such as `${XDG_CACHE_HOME:-$HOME/.cache}/codebase-deep-audit/<repo-name>/<YYYY-MM-DD>-run-<N>/`, `mktemp -d`, or your session scratch directory—never a predictable shared `/tmp/<fixed-name>` path).
 > 2. **Deterministic tools before LLMs:** Run fast static scanners and Git forensics first so agent reasoning focuses on semantic flaws, business logic, data integrity, and architecture.
 > 3. **Adversarial separation:** The agent that proposes a finding **must never** be the agent that confirms it.
 > 4. **Tracker-agnostic human gate:** Never auto-file issues into Linear, GitHub, or Jira without first presenting the consolidated report and asking the user which findings to file and where.

@@ -270,7 +270,7 @@ Once the user approves:
 
 ### C. Batch-Filing Approved Findings via Linear MCP or `linear` CLI
 
-Once `.audit/findings.json` is approved, prefer the Linear MCP tool directly (which passes strings without a shell). When using the `linear` CLI, **never** interpolate Markdown bodies inside double-quoted shell arguments (which evaluate backticks and `$(...)`). Instead, write each body with a single-quoted heredoc (`<<'EOF'`) and invoke `linear` via `execFileSync` (no shell):
+Once `.audit/findings.json` is approved, prefer the Linear MCP tool directly (which passes strings without a shell). When using the `linear` CLI, **never** interpolate Markdown bodies inside shell strings or heredocs (quoted repo code can contain backticks, `$(...)`, or a literal `EOF` line). Instead, read directly from `findings.json` in Node.js and invoke `linear` via `execFileSync` (no shell):
 
 ```bash
 # 1. Create a parent epic for each audit category
@@ -280,34 +280,21 @@ linear create \
   --description "Parent epic tracking verified data-layer findings from full codebase audit." \
   --state "Todo"
 
-# 2. Write the child issue body verbatim (single-quoted EOF prevents shell expansion)
-body_file="$(mktemp)"
-cat <<'EOF' > "$body_file"
-## Evidence
-...
-## Affected Files
-- `src/orders/create.ts:42-68`
-## Verification Test
-...
-## Recommended Fix
-...
-EOF
-
-# 3. Pass the body safely via argv (no shell interpolation)
+# 2. Render the child issue directly from findings.json and pass via argv (no shell)
 node -e '
   const fs = require("node:fs");
   const { execFileSync } = require("node:child_process");
-  const body = fs.readFileSync(process.argv[1], "utf8");
+  const [findingsPath, findingId, project, epicId] = process.argv.slice(1);
+  const doc = JSON.parse(fs.readFileSync(findingsPath, "utf8"));
+  const f = doc.findings.find((x) => x.id === findingId);
+  const locs = f.locations.map((l) => `- \`${l.file}:${l.lines}\``).join("\n");
+  const body = `## Evidence\n${f.evidence}\n\n## Affected Files\n${locs}\n\n## Verification Test\n${f.reproduction_or_test_idea}\n\n## Recommended Fix\n${f.recommended_fix}`;
   execFileSync("linear", [
-    "create",
-    "--project", process.argv[2],
-    "--parent", process.argv[3],
-    "--title", process.argv[4],
-    "--description", body,
-    "--state", "Todo",
+    "create", "--project", project, "--parent", epicId,
+    "--title", `[${f.severity.toUpperCase()}] ${f.title}`,
+    "--description", body, "--state", "Todo",
   ], { stdio: "inherit" });
-' "$body_file" "$PROJECT" "$EPIC_ID" "[HIGH] Missing transaction wrapping multi-table order creation"
-rm -f "$body_file"
+' "$FINDINGS_JSON" "AUD-001" "$PROJECT" "$EPIC_ID"
 ```
 
 ---

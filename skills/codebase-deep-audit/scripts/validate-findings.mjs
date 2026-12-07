@@ -161,7 +161,14 @@ export function validateFindings(data) {
   return errors;
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+let isMain = false;
+if (process.argv[1]) {
+  try {
+    isMain = fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    isMain = path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
 if (isMain) {
   const [, , mode, filePath] = process.argv;
 
