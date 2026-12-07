@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Deterministic, read-only pre-scan & Git forensics collector for codebase-deep-audit.
+# Usage: bash prescan.sh <repo-root> <output-dir>
+set -uo pipefail
+
+REPO_ROOT="${1:-.}"
+OUT_DIR="${2:-./.audit/pre-scan}"
+mkdir -p "$OUT_DIR"
+
+cd "$REPO_ROOT" || { echo "ERROR: Cannot cd to $REPO_ROOT" >&2; exit 1; }
+
+echo "==> Capturing repo metadata & Git forensics..."
+{
+  echo "repo_root: $(pwd)"
+  echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "git_head: $(git rev-parse HEAD 2>/dev/null || echo unknown)"
+    echo "git_branch: $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+    echo "git_status_dirty: $(git status --porcelain | wc -l | tr -d ' ')"
+  else
+    echo "git_head: not-a-git-repo"
+  fi
+} > "$OUT_DIR/repo-meta.txt"
+
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  # Top 30 most-churned files over last 6 months (proxy for bug hotspots)
+  git log --since="6 months ago" --format=format: --name-only 2>/dev/null \
+    | grep -v '^$' \
+    | sort | uniq -c | sort -rn | head -n 30 \
+    > "$OUT_DIR/git-hotspots.txt" || true
+
+  # Recent 50 commits for context on merge style / unreviewed batches
+  git log -n 50 --oneline --stat=120,80 > "$OUT_DIR/git-recent-commits.txt" 2>/dev/null || true
+fi
+
+# File & extension inventory (excluding common vendor/build dirs)
+find . -maxdepth 5 \
+  -not -path '*/.git/*' \
+  -not -path '*/node_modules/*' \
+  -not -path '*/.next/*' \
+  -not -path '*/dist/*' \
+  -not -path '*/build/*' \
+  -not -path '*/target/*' \
+  -not -path '*/.venv/*' \
+  -not -path '*/venv/*' \
+  -not -path '*/.audit/*' \
+  -type f 2>/dev/null > "$OUT_DIR/file-list.txt" || true
+
+awk -F. 'NF>1 {print tolower($NF)}' "$OUT_DIR/file-list.txt" \
+  | sort | uniq -c | sort -rn | head -n 30 \
+  > "$OUT_DIR/extension-counts.txt" || true
+
+# Helper to run optional CLI scanners safely without failing the pipeline
+TOOL_STATUS="$OUT_DIR/tool-status.tsv"
+printf "tool\tstatus\toutput_file\tnotes\n" > "$TOOL_STATUS"
+
+run_tool() {
+  local name="$1"
+  local bin="$2"
+  local outfile="$3"
+  shift 3
+  if command -v "$bin" >/dev/null 2>&1; then
+    echo "==> Running $name..."
+    if "$@" > "$OUT_DIR/$outfile" 2>&1; then
+      printf "%s\tran_ok\t%s\t\n" "$name" "$outfile" >> "$TOOL_STATUS"
+    else
+      local rc=$?
+      printf "%s\tran_findings_or_rc_%d\t%s\texit code %d (often indicates findings)\n" "$name" "$rc" "$outfile" "$rc" >> "$TOOL_STATUS"
+    fi
+  else
+    printf "%s\tnot_installed\t-\toptional\n" "$name" >> "$TOOL_STATUS"
+  fi
+}
+
+# 1. SAST: Opengrep or Semgrep
+if command -v opengrep >/dev/null 2>&1; then
+  run_tool "opengrep" "opengrep" "opengrep.json" opengrep scan --config auto --json --quiet .
+elif command -v semgrep >/dev/null 2>&1; then
+  run_tool "semgrep" "semgrep" "semgrep.json" semgrep scan --config auto --json --quiet .
+else
+  printf "opengrep/semgrep\tnot_installed\t-\tinstall opengrep or semgrep for SAST\n" >> "$TOOL_STATUS"
+fi
+
+# 2. Secrets: Gitleaks
+run_tool "gitleaks" "gitleaks" "gitleaks.json" gitleaks detect --source . --no-banner --report-format json --report-path "$OUT_DIR/gitleaks-report.json"
+
+# 3. SCA / IaC / Containers: Trivy
+run_tool "trivy" "trivy" "trivy.json" trivy fs --format json --quiet .
+
+# 4. GitHub Actions Security: zizmor
+if [ -d ".github/workflows" ]; then
+  run_tool "zizmor" "zizmor" "zizmor.txt" zizmor .github/workflows
+fi
+
+# 5. Copy-Paste / Clone Detection: jscpd
+run_tool "jscpd" "jscpd" "jscpd.txt" jscpd --silent --reporters console --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.audit/**" .
+
+# 6. Ecosystem-specific dependency & dead-code checks
+if [ -f "package.json" ]; then
+  run_tool "npm-audit" "npm" "npm-audit.json" npm audit --json
+  run_tool "knip" "knip" "knip.txt" knip --no-progress
+fi
+
+if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ]; then
+  run_tool "pip-audit" "pip-audit" "pip-audit.json" pip-audit -f json
+  run_tool "ruff" "ruff" "ruff.json" ruff check --output-format json .
+  run_tool "vulture" "vulture" "vulture.txt" vulture .
+fi
+
+if [ -f "Cargo.toml" ]; then
+  run_tool "cargo-audit" "cargo" "cargo-audit.json" cargo audit --json
+fi
+
+if [ -f "go.mod" ]; then
+  run_tool "govulncheck" "govulncheck" "govulncheck.txt" govulncheck ./...
+fi
+
+echo "==> Pre-scan complete. Summary in $TOOL_STATUS"
+cat "$TOOL_STATUS"

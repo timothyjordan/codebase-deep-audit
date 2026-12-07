@@ -1,0 +1,141 @@
+# codebase-deep-audit
+
+A multi-stage, multi-agent **Agent Skill** for performing deep, read-only, evidence-backed audits of existing codebases—designed especially for repositories with unreviewed PR history, agentic/AI-assisted code, or accumulated design and data-storage debt.
+
+It combines deterministic CLI pre-scans, installed third-party audit skills, coverage-led parallel hunting, fresh-context adversarial verification (*Refute-or-Promote*), systemic issue clustering, and a human review gate before optionally filing issues to **any** tracker (Linear, GitHub Issues, Jira, or local Markdown/CSV export).
+
+---
+
+## Architecture & Stages
+
+```mermaid
+flowchart TD
+    S0["Stage 0: Discovery & Deterministic Pre-Scan\n(Third-party skills, Git churn hotspots, SAST/SCA/secrets/clones)"]
+    S1["Stage 1: Reconnaissance & Coverage Ledger\n(architecture.md + coverage-ledger.json)"]
+    S2["Stage 2: Parallel Multi-Lens Hunting\n(Security, Data Storage, Correctness, Architecture, Truthfulness, Retroactive Sweep)"]
+    S3["Stage 3: Adversarial Verification\n(Fresh verifier agents with Refute-or-Promote kill mandate)"]
+    S4["Stage 4: Consolidate, Cluster & Validate\n(Deduplicate, cluster systemic roots, validate findings.json, write AUDIT-REPORT.md)"]
+    S5["Stage 5: Human Review Gate & Tracker-Agnostic Filing\n(Prompt user for approval + target tracker: Linear, GitHub Issues, Jira, or export)"]
+
+    S0 --> S1 --> S2 --> S3 --> S4 --> S5
+```
+
+### Core Design Principles
+- **Read-only by default:** Never edits tracked application files during the audit.
+- **Deterministic tools before LLMs:** Runs fast scanners (`opengrep`/`semgrep`, `gitleaks`, `trivy`, `zizmor`, `jscpd`, `knip`, `vulture`, `ruff`, `npm/pip/cargo audit`, `govulncheck`) and Git hotspot forensics first so LLM reasoning focuses on semantic flaws, business logic, data integrity, and architecture.
+- **Third-party skill delegation:** Automatically checks for installed specialist skills (e.g., Cloudflare `security-audit`, Trail of Bits `static-analysis`/`insecure-defaults`/`fp-check`, CybeDefend, Sentry `security-review`, `logical-codebase-audit`, `reversa`) and delegates where appropriate.
+- **Adversarial verification:** The agent that proposes a finding never confirms it. A fresh verifier attempts to disprove each candidate against callers, middleware, framework defaults, and DB constraints.
+- **Tracker-agnostic human gate:** Stops after generating `AUDIT-REPORT.md` so you can approve findings and choose where to file them without flooding your backlog.
+
+---
+
+## Repository Structure
+
+```text
+.
+├── LICENSE
+├── README.md
+├── docs/
+│   └── codebase-evaluation-research.md   # Deep research report backing the methodology
+└── skills/
+    └── codebase-deep-audit/
+        ├── SKILL.md                      # Master multi-stage orchestrator instructions
+        ├── scripts/
+        │   ├── prescan.sh                # Read-only Git forensics & optional CLI pre-scanner
+        │   └── validate-findings.mjs     # Zero-dependency JSON validator for ledger & findings
+        └── references/
+            ├── lens-prompts.md           # Specialist checklists for all 6 audit lenses
+            ├── verifier-and-consolidator.md  # Refute-or-Promote verifier & clustering rules
+            └── issue-filing-adapters.md  # Adapters for Linear, GitHub Issues, Jira & local export
+```
+
+---
+
+## Installation
+
+### Via Skills CLI (Agent Skills-compatible agents)
+```bash
+npx skills add https://github.com/timothyjordan/codebase-deep-audit --skill codebase-deep-audit
+```
+
+### Manual Installation
+Copy `skills/codebase-deep-audit/` into your agent's skills directory (for example, `~/.claude/skills/codebase-deep-audit/` or your Antigravity custom skills directory).
+
+### Optional Deterministic CLIs (Auto-Detected by `prescan.sh`)
+None are strictly required—`prescan.sh` gracefully skips missing tools and reports coverage in `tool-status.tsv`—but installing any of these improves recall and reduces token spend:
+- **SAST:** `opengrep` or `semgrep`
+- **Secrets:** `gitleaks`
+- **Dependencies / IaC:** `trivy`, `npm audit`, `pip-audit`, `cargo-audit`, `govulncheck`
+- **CI/CD Security:** `zizmor`
+- **Clones & Dead Code:** `jscpd`, `knip` (JS/TS), `vulture` & `ruff` (Python)
+
+---
+
+## Ready-to-Use Prompts
+
+### 1. Thorough End-to-End Audit with `/goal`
+Best for small-to-medium repositories or overnight autonomous runs:
+
+```text
+/goal Run the `codebase-deep-audit` skill on this entire repository (deep mode, read-only).
+
+Context & retroactive sweep seeds (examples of issues we've caught in recent PR reviews):
+- <Example 1, e.g. missing tenant/user ownership check on API routes>
+- <Example 2, e.g. multi-table DB writes missing a transaction>
+- <Example 3, e.g. swallowed exceptions or duplicated helper logic>
+
+Requirements:
+1. Run Stage 0 deterministic pre-scans and Git hotspot analysis first, and use any installed third-party audit skills where appropriate.
+2. Build the architecture map and coverage ledger (Stage 1), then fan out parallel specialist subagents across all lenses (Security, Data Storage & Schema, Correctness, Architecture & Duplication, Spec Truthfulness, and Retroactive Sweep).
+3. Run fresh-context adversarial verification ("Refute-or-Promote") on every candidate finding so false positives are rejected.
+4. Deduplicate and cluster systemic issues, validate `findings.json`, and produce `AUDIT-REPORT.md`.
+5. STOP at Stage 5: present the consolidated report and ask me which findings to approve and where to file them (do not file issues or modify application code yet).
+```
+
+### 2. Large-Repo / Monorepo Audit with `/teamwork`
+Best for large codebases where you want parallel autonomous agents working concurrently across modules and lenses:
+
+```text
+/teamwork Use the `codebase-deep-audit` skill to orchestrate a full, read-only deep audit of this repository.
+
+Structure the team around the skill's stages:
+- Coordinator: runs Stage 0 pre-scan/Git forensics and Stage 1 `architecture.md` + `coverage-ledger.json` partitioning, then assigns disjoint units/lenses.
+- Parallel Hunter workers (isolated by lens/module):
+  1. Security & Trust Boundaries (delegating to any installed security audit skills)
+  2. Data Storage, Schema, Migrations & Query Performance
+  3. Correctness, Concurrency & Reliability
+  4. Architecture, Copy-Paste Drift & Dead Code
+  5. Spec Truthfulness & Retroactive Pattern Sweep (seeded with: <paste 2–3 recent PR review bugs, or remove if none>)
+- Fresh Adversarial Verifier worker(s): separate from all hunters; must attempt to disprove every candidate finding and verify `file:line` evidence.
+- Consolidator: deduplicates, clusters systemic patterns, validates `findings.json` with `validate-findings.mjs`, and writes `AUDIT-REPORT.md`.
+
+Stop at Stage 5 and wait for my review before filing any issues to an external tracker. Never modify tracked source files.
+```
+
+### 3. Follow-Up Triage & Fix Workflow in a Separate Chat (with `/goal`)
+Once you've reviewed `AUDIT-REPORT.md` and filed approved findings (for example, into Linear):
+
+```text
+/goal Use the `linear` skill to pull the highest-priority `Todo` issues from the "<YOUR_PROJECT>" project created by our codebase audit (starting with Critical and High severity in Security and Data Storage).
+
+For each issue, one at a time:
+1. Move the issue to `In Progress`.
+2. Verify the issue in the current codebase and write a failing test that reproduces it first (whenever testable).
+3. Implement the minimal, clean fix without unrelated refactors.
+4. Run the test suite and linters to confirm the new test passes and nothing regressed.
+5. Commit on a dedicated branch (or open a PR referencing the Linear ID), comment the summary/PR link on the Linear issue, and move it to `In Review`.
+
+Stop and ask me before making any destructive schema migration or breaking API change.
+```
+
+---
+
+## Research Background
+
+See [docs/codebase-evaluation-research.md](docs/codebase-evaluation-research.md) for the full research report comparing codebase audit methodologies, AI/unreviewed codebase failure modes, and third-party open-source audit skills.
+
+---
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
