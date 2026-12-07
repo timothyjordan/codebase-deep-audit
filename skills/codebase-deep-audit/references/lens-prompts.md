@@ -31,7 +31,7 @@ Focus on boundary failures scanners miss:
 - **Privilege Escalation & Role Checks:** Admin/internal routes checking authentication but not role/permission, mass-assignment of privileged fields (`isAdmin`, `role`, `plan`), or client-trusted IDs/prices.
 - **Injection & Unsafe Sinks:** Raw SQL interpolation, shell command execution with user input, SSRF on user-supplied URLs, path traversal, unsafe deserialization, template/XSS injection.
 - **Fail-Open Defaults & Secrets:** Hardcoded fallback secrets (`env.SECRET || "dev"`), permissive CORS (`*` with credentials), disabled TLS verification, webhook signature bypasses, leaked stack traces or PII in API errors/logs.
-- **Pre-scan Triage:** Inspect any findings in `pre-scan/opengrep.json`, `trivy.json`, `gitleaks-report.json`, and `zizmor.txt` and promote real, reachable issues.
+- **Pre-scan Triage:** Inspect any findings in `pre-scan/opengrep.json` or `pre-scan/semgrep.json` (whichever exists), plus `trivy.json`, `gitleaks-report.json`, and `zizmor.txt`, and promote real, reachable issues.
 
 ---
 

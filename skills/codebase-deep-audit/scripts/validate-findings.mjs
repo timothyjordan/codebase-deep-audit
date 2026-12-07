@@ -6,25 +6,41 @@
  *   node validate-findings.mjs findings <path/to/findings.json>
  */
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const [, , mode, filePath] = process.argv;
+const VALID_RISK = new Set(["critical", "high", "medium", "low"]);
+const VALID_UNIT_STATUS = new Set(["pending", "in_progress", "covered", "skipped"]);
 
-if (!mode || !filePath || !["ledger", "findings"].includes(mode)) {
-  console.error("Usage: node validate-findings.mjs <ledger|findings> <json-file>");
-  process.exit(2);
-}
+const VALID_LENSES = new Set([
+  "security",
+  "data-storage",
+  "correctness",
+  "architecture",
+  "truthfulness",
+  "retroactive-sweep",
+  "ops",
+]);
+const VALID_SEVERITY = new Set(["critical", "high", "medium", "low", "none"]);
+const VALID_VERDICT = new Set(["confirmed", "needs_validation", "rejected"]);
+const VALID_PROOF = new Set([
+  "proven_by_test",
+  "reproduced",
+  "verified_by_source",
+  "needs_validation",
+  "disproved",
+]);
+const CONFIRMED_PROOF_RUNGS = new Set([
+  "proven_by_test",
+  "reproduced",
+  "verified_by_source",
+]);
 
-let data;
-try {
-  data = JSON.parse(fs.readFileSync(filePath, "utf8"));
-} catch (err) {
-  console.error(`FAIL: Could not read/parse JSON at ${filePath}: ${err.message}`);
-  process.exit(1);
-}
-
-const errors = [];
-
-if (mode === "ledger") {
+export function validateLedger(data) {
+  const errors = [];
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return ["Top-level ledger must be a JSON object."];
+  }
   if (!data.repo_commit || typeof data.repo_commit !== "string") {
     errors.push("Missing or invalid top-level 'repo_commit' string.");
   }
@@ -32,10 +48,12 @@ if (mode === "ledger") {
     errors.push("'units' must be a non-empty array.");
   } else {
     const ids = new Set();
-    const validRisk = new Set(["critical", "high", "medium", "low"]);
-    const validStatus = new Set(["pending", "in_progress", "covered", "skipped"]);
     data.units.forEach((u, i) => {
       const p = `units[${i}]`;
+      if (!u || typeof u !== "object") {
+        errors.push(`${p}: must be an object.`);
+        return;
+      }
       if (!u.id || typeof u.id !== "string") errors.push(`${p}: missing string 'id'.`);
       else if (ids.has(u.id)) errors.push(`${p}: duplicate unit id '${u.id}'.`);
       else ids.add(u.id);
@@ -43,89 +61,129 @@ if (mode === "ledger") {
       if (!Array.isArray(u.paths) || u.paths.length === 0) {
         errors.push(`${p}: 'paths' must be a non-empty array.`);
       }
-      if (!validRisk.has(u.risk_tier)) {
+      if (!VALID_RISK.has(u.risk_tier)) {
         errors.push(`${p}: 'risk_tier' must be one of critical|high|medium|low.`);
       }
       if (!Array.isArray(u.lenses) || u.lenses.length === 0) {
         errors.push(`${p}: 'lenses' must be a non-empty array.`);
       }
-      if (u.status && !validStatus.has(u.status)) {
+      if (u.status && !VALID_UNIT_STATUS.has(u.status)) {
         errors.push(`${p}: invalid 'status' '${u.status}'.`);
       }
     });
   }
+  return errors;
 }
 
-if (mode === "findings") {
-  const validLenses = new Set([
-    "security",
-    "data-storage",
-    "correctness",
-    "architecture",
-    "truthfulness",
-    "retroactive-sweep",
-    "ops",
-  ]);
-  const validSeverity = new Set(["critical", "high", "medium", "low", "none"]);
-  const validVerdict = new Set(["confirmed", "needs_validation", "rejected"]);
-  const validProof = new Set([
-    "proven_by_test",
-    "reproduced",
-    "verified_by_source",
-    "needs_validation",
-    "disproved",
-  ]);
-
+export function validateFindings(data) {
+  const errors = [];
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return ["Top-level findings document must be a JSON object."];
+  }
   if (!data.repo_commit || typeof data.repo_commit !== "string") {
     errors.push("Missing or invalid top-level 'repo_commit'.");
   }
   if (!Array.isArray(data.findings)) {
     errors.push("Top-level 'findings' must be an array.");
-  } else {
-    const ids = new Set();
-    data.findings.forEach((f, i) => {
-      const p = `findings[${i}] (${f.id || "no-id"})`;
-      if (!f.id || typeof f.id !== "string") errors.push(`${p}: missing string 'id'.`);
-      else if (ids.has(f.id)) errors.push(`${p}: duplicate id '${f.id}'.`);
-      else ids.add(f.id);
+    return errors;
+  }
 
-      if (!f.title || typeof f.title !== "string") errors.push(`${p}: missing 'title'.`);
-      if (!validLenses.has(f.lens)) errors.push(`${p}: invalid 'lens' '${f.lens}'.`);
-      if (!validVerdict.has(f.verdict)) errors.push(`${p}: invalid 'verdict' '${f.verdict}'.`);
-      if (!validProof.has(f.proof_rung)) errors.push(`${p}: invalid 'proof_rung' '${f.proof_rung}'.`);
+  const ids = new Set();
+  data.findings.forEach((f, i) => {
+    const p = `findings[${i}] (${f?.id || "no-id"})`;
+    if (!f || typeof f !== "object") {
+      errors.push(`${p}: must be an object.`);
+      return;
+    }
+    if (!f.id || typeof f.id !== "string") errors.push(`${p}: missing string 'id'.`);
+    else if (ids.has(f.id)) errors.push(`${p}: duplicate id '${f.id}'.`);
+    else ids.add(f.id);
 
-      if (f.verdict === "confirmed") {
-        if (!validSeverity.has(f.severity) || f.severity === "none") {
-          errors.push(`${p}: confirmed finding must have severity critical|high|medium|low.`);
-        }
-        if (!Array.isArray(f.locations) || f.locations.length === 0) {
-          errors.push(`${p}: confirmed finding must cite at least one file:line location.`);
-        } else {
-          f.locations.forEach((loc, j) => {
-            if (!loc.file || !loc.lines) {
-              errors.push(`${p}.locations[${j}]: must include 'file' and 'lines'.`);
-            }
-          });
-        }
-        if (!f.evidence || !f.impact || !f.recommended_fix) {
-          errors.push(`${p}: confirmed finding must include 'evidence', 'impact', and 'recommended_fix'.`);
-        }
-        if (!f.verifier_notes) {
-          errors.push(`${p}: confirmed finding must include 'verifier_notes' from adversarial review.`);
-        }
+    if (!f.title || typeof f.title !== "string") errors.push(`${p}: missing 'title'.`);
+    if (!VALID_LENSES.has(f.lens)) errors.push(`${p}: invalid 'lens' '${f.lens}'.`);
+    if (!VALID_VERDICT.has(f.verdict)) errors.push(`${p}: invalid 'verdict' '${f.verdict}'.`);
+    if (!VALID_SEVERITY.has(f.severity)) {
+      errors.push(`${p}: invalid 'severity' '${f.severity}' (must be critical|high|medium|low|none).`);
+    }
+    if (!VALID_PROOF.has(f.proof_rung)) {
+      errors.push(`${p}: invalid 'proof_rung' '${f.proof_rung}'.`);
+    }
+
+    if (f.verdict === "confirmed") {
+      if (f.severity === "none" || !VALID_SEVERITY.has(f.severity)) {
+        errors.push(`${p}: confirmed finding must have severity critical|high|medium|low.`);
       }
+      if (!CONFIRMED_PROOF_RUNGS.has(f.proof_rung)) {
+        errors.push(`${p}: confirmed finding must have proof_rung proven_by_test|reproduced|verified_by_source (got '${f.proof_rung}').`);
+      }
+      if (!Array.isArray(f.locations) || f.locations.length === 0) {
+        errors.push(`${p}: confirmed finding must cite at least one file:line location.`);
+      } else {
+        f.locations.forEach((loc, j) => {
+          if (!loc || !loc.file || !loc.lines) {
+            errors.push(`${p}.locations[${j}]: must include 'file' and 'lines'.`);
+          }
+        });
+      }
+      if (!f.evidence || !f.impact || !f.recommended_fix) {
+        errors.push(`${p}: confirmed finding must include 'evidence', 'impact', and 'recommended_fix'.`);
+      }
+      if (!f.verifier_notes) {
+        errors.push(`${p}: confirmed finding must include 'verifier_notes' from adversarial review.`);
+      }
+    }
 
-      if (f.verdict === "needs_validation" && !f.unresolved_fact) {
+    if (f.verdict === "needs_validation") {
+      if (f.severity !== "none") {
+        errors.push(`${p}: needs_validation finding must have severity 'none' (got '${f.severity}').`);
+      }
+      if (f.proof_rung !== "needs_validation") {
+        errors.push(`${p}: needs_validation finding must have proof_rung 'needs_validation' (got '${f.proof_rung}').`);
+      }
+      if (!f.unresolved_fact || typeof f.unresolved_fact !== "string") {
         errors.push(`${p}: needs_validation finding must state exact 'unresolved_fact'.`);
       }
-    });
+    }
+
+    if (f.verdict === "rejected") {
+      if (f.severity !== "none") {
+        errors.push(`${p}: rejected finding must have severity 'none' (got '${f.severity}').`);
+      }
+      if (f.proof_rung !== "disproved") {
+        errors.push(`${p}: rejected finding must have proof_rung 'disproved' (got '${f.proof_rung}').`);
+      }
+      if (!f.verifier_notes || typeof f.verifier_notes !== "string") {
+        errors.push(`${p}: rejected finding must include 'verifier_notes' explaining why it was disproved.`);
+      }
+    }
+  });
+
+  return errors;
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const [, , mode, filePath] = process.argv;
+
+  if (!mode || !filePath || !["ledger", "findings"].includes(mode)) {
+    console.error("Usage: node validate-findings.mjs <ledger|findings> <json-file>");
+    process.exit(2);
   }
-}
 
-if (errors.length > 0) {
-  console.error(`VALIDATION FAILED (${errors.length} error(s)):`);
-  for (const e of errors) console.error(`  - ${e}`);
-  process.exit(1);
-}
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch (err) {
+    console.error(`FAIL: Could not read/parse JSON at ${filePath}: ${err.message}`);
+    process.exit(1);
+  }
 
-console.log(`OK: ${mode} at ${filePath} passed validation.`);
+  const errors = mode === "ledger" ? validateLedger(data) : validateFindings(data);
+  if (errors.length > 0) {
+    console.error(`VALIDATION FAILED (${errors.length} error(s)):`);
+    for (const e of errors) console.error(`  - ${e}`);
+    process.exit(1);
+  }
+
+  console.log(`OK: ${mode} at ${filePath} passed validation.`);
+}

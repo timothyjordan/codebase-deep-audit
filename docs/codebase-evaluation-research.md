@@ -268,25 +268,46 @@ Once the user approves:
 3. Update `.audit/findings.json` with the created `linear_issue_id`s.
 ```
 
-### C. Batch-Filing Approved Findings via Your `linear` CLI
+### C. Batch-Filing Approved Findings via Linear MCP or `linear` CLI
 
-Once `.audit/findings.json` is approved, an agent can file them cleanly using the `linear` skill already in your environment:
+Once `.audit/findings.json` is approved, prefer the Linear MCP tool directly (which passes strings without a shell). When using the `linear` CLI, **never** interpolate Markdown bodies inside double-quoted shell arguments (which evaluate backticks and `$(...)`). Instead, write each body with a single-quoted heredoc (`<<'EOF'`) and invoke `linear` via `execFileSync` (no shell):
 
 ```bash
 # 1. Create a parent epic for each audit category
 linear create \
-  --project "<YOUR_PROJECT>" \
+  --project "$PROJECT" \
   --title "[Codebase Audit] Data Storage & Schema Integrity" \
   --description "Parent epic tracking verified data-layer findings from full codebase audit." \
   --state "Todo"
 
-# 2. Create self-contained child issues under the epic
-linear create \
-  --project "<YOUR_PROJECT>" \
-  --parent "<EPIC_ID>" \
-  --title "[HIGH] Missing transaction wrapping multi-table order creation" \
-  --description "## Evidence\n...\n## Affected Files\n...\n## Verification Test\n...\n## Recommended Fix\n..." \
-  --state "Todo"
+# 2. Write the child issue body verbatim (single-quoted EOF prevents shell expansion)
+body_file="$(mktemp)"
+cat <<'EOF' > "$body_file"
+## Evidence
+...
+## Affected Files
+- `src/orders/create.ts:42-68`
+## Verification Test
+...
+## Recommended Fix
+...
+EOF
+
+# 3. Pass the body safely via argv (no shell interpolation)
+node -e '
+  const fs = require("node:fs");
+  const { execFileSync } = require("node:child_process");
+  const body = fs.readFileSync(process.argv[1], "utf8");
+  execFileSync("linear", [
+    "create",
+    "--project", process.argv[2],
+    "--parent", process.argv[3],
+    "--title", process.argv[4],
+    "--description", body,
+    "--state", "Todo",
+  ], { stdio: "inherit" });
+' "$body_file" "$PROJECT" "$EPIC_ID" "[HIGH] Missing transaction wrapping multi-table order creation"
+rm -f "$body_file"
 ```
 
 ---

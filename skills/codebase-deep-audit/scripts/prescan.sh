@@ -3,9 +3,15 @@
 # Usage: bash prescan.sh <repo-root> <output-dir>
 set -uo pipefail
 
+# Ensure all audit outputs (including redacted secret scan reports) are owner-only.
+umask 077
+
 REPO_ROOT="${1:-.}"
 OUT_DIR="${2:-./.audit/pre-scan}"
-mkdir -p "$OUT_DIR"
+
+# Resolve OUT_DIR to an absolute path BEFORE changing directory to REPO_ROOT.
+mkdir -p -m 700 "$OUT_DIR" || { echo "ERROR: Cannot create output directory $OUT_DIR" >&2; exit 1; }
+OUT_DIR="$(cd "$OUT_DIR" && pwd)" || { echo "ERROR: Cannot resolve $OUT_DIR" >&2; exit 1; }
 
 cd "$REPO_ROOT" || { echo "ERROR: Cannot cd to $REPO_ROOT" >&2; exit 1; }
 
@@ -50,7 +56,8 @@ awk -F. 'NF>1 {print tolower($NF)}' "$OUT_DIR/file-list.txt" \
   | sort | uniq -c | sort -rn | head -n 30 \
   > "$OUT_DIR/extension-counts.txt" || true
 
-# Helper to run optional CLI scanners safely without failing the pipeline
+# Helper to run optional CLI scanners safely without failing the pipeline.
+# Stderr is sent to <outfile>.stderr so JSON stdout files remain cleanly parseable.
 TOOL_STATUS="$OUT_DIR/tool-status.tsv"
 printf "tool\tstatus\toutput_file\tnotes\n" > "$TOOL_STATUS"
 
@@ -61,11 +68,11 @@ run_tool() {
   shift 3
   if command -v "$bin" >/dev/null 2>&1; then
     echo "==> Running $name..."
-    if "$@" > "$OUT_DIR/$outfile" 2>&1; then
+    if "$@" > "$OUT_DIR/$outfile" 2> "$OUT_DIR/${outfile}.stderr"; then
       printf "%s\tran_ok\t%s\t\n" "$name" "$outfile" >> "$TOOL_STATUS"
     else
       local rc=$?
-      printf "%s\tran_findings_or_rc_%d\t%s\texit code %d (often indicates findings)\n" "$name" "$rc" "$outfile" "$rc" >> "$TOOL_STATUS"
+      printf "%s\tran_findings_or_rc_%d\t%s\texit code %d (often indicates findings; see %s.stderr)\n" "$name" "$rc" "$outfile" "$rc" "$outfile" >> "$TOOL_STATUS"
     fi
   else
     printf "%s\tnot_installed\t-\toptional\n" "$name" >> "$TOOL_STATUS"
@@ -81,8 +88,18 @@ else
   printf "opengrep/semgrep\tnot_installed\t-\tinstall opengrep or semgrep for SAST\n" >> "$TOOL_STATUS"
 fi
 
-# 2. Secrets: Gitleaks
-run_tool "gitleaks" "gitleaks" "gitleaks.json" gitleaks detect --source . --no-banner --report-format json --report-path "$OUT_DIR/gitleaks-report.json"
+# 2. Secrets: Gitleaks (always --redact so raw secrets never land on disk or in LLM context)
+if command -v gitleaks >/dev/null 2>&1; then
+  echo "==> Running gitleaks (redacted)..."
+  if gitleaks detect --source . --no-banner --redact --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
+    printf "gitleaks\tran_ok\tgitleaks-report.json\tredacted\n" >> "$TOOL_STATUS"
+  else
+    rc=$?
+    printf "gitleaks\tran_findings_or_rc_%d\tgitleaks-report.json\tredacted; exit code %d (see gitleaks.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
+  fi
+else
+  printf "gitleaks\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
+fi
 
 # 3. SCA / IaC / Containers: Trivy
 run_tool "trivy" "trivy" "trivy.json" trivy fs --format json --quiet .

@@ -15,7 +15,7 @@ For each candidate in the assigned batch:
 4. Assign a verdict:
    - "confirmed": Failure path is concretely traced in current source. Set `proof_rung` to "verified_by_source" (or "reproduced" / "proven_by_test" if empirically verified).
    - "needs_validation": Source-grounded lead, but confirmation depends on an external/runtime fact not visible in repo (e.g., AWS IAM policy, Postgres RLS config outside repo). State the exact `unresolved_fact` and set `severity` to "none".
-   - "rejected": Disproved, hallucinated, already mitigated, or pure style nitpick. Record the exact `verifier_notes` explaining why.
+   - "rejected": Disproved, hallucinated, already mitigated, or pure style nitpick. Set `severity` to "none", `proof_rung` to "disproved", and record the exact `verifier_notes` explaining why.
 ```
 
 ---
@@ -55,4 +55,4 @@ For each candidate in the assigned batch:
      ]
    }
    ```
-4. **Validate** with `node scripts/validate-findings.mjs findings <audit-dir>/findings.json` before generating `AUDIT-REPORT.md`.
+4. **Validate** with `node <skill-dir>/scripts/validate-findings.mjs findings <audit-dir>/findings.json` before generating `AUDIT-REPORT.md`.

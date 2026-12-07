@@ -1,0 +1,123 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateLedger, validateFindings } from "./validate-findings.mjs";
+
+const baseConfirmedFinding = () => ({
+  id: "AUD-001",
+  title: "Missing tenant ownership check",
+  lens: "security",
+  severity: "high",
+  verdict: "confirmed",
+  proof_rung: "verified_by_source",
+  locations: [{ file: "src/api/invoices.ts", lines: "42-68", symbol: "getInvoice" }],
+  evidence: "Queries Invoice by id without orgId filter.",
+  impact: "Cross-tenant data access.",
+  recommended_fix: "Scope query by session.orgId.",
+  verifier_notes: "Checked auth middleware; only validates JWT signature.",
+});
+
+test("accepts valid ledger", () => {
+  const errors = validateLedger({
+    repo_commit: "abc1234",
+    units: [
+      {
+        id: "unit-auth",
+        paths: ["src/auth/**"],
+        risk_tier: "critical",
+        lenses: ["security", "correctness"],
+        status: "pending",
+      },
+    ],
+  });
+  assert.deepEqual(errors, []);
+});
+
+test("accepts valid confirmed, needs_validation, and rejected findings", () => {
+  const errors = validateFindings({
+    repo_commit: "abc1234",
+    findings: [
+      baseConfirmedFinding(),
+      {
+        id: "AUD-002",
+        title: "Potential missing Postgres RLS policy",
+        lens: "data-storage",
+        severity: "none",
+        verdict: "needs_validation",
+        proof_rung: "needs_validation",
+        unresolved_fact: "RLS policies are managed outside this repo in Terraform.",
+      },
+      {
+        id: "AUD-003",
+        title: "Suspected SQL injection in search",
+        lens: "security",
+        severity: "none",
+        verdict: "rejected",
+        proof_rung: "disproved",
+        verifier_notes: "Query uses parameterized Prisma template literal.",
+      },
+    ],
+  });
+  assert.deepEqual(errors, []);
+});
+
+test("rejects invalid severity on non-confirmed finding", () => {
+  const errors = validateFindings({
+    repo_commit: "abc1234",
+    findings: [
+      {
+        id: "AUD-004",
+        title: "Bogus severity",
+        lens: "security",
+        severity: "banana",
+        verdict: "rejected",
+        proof_rung: "disproved",
+        verifier_notes: "Disproved.",
+      },
+    ],
+  });
+  assert.ok(errors.some((e) => e.includes("invalid 'severity'")));
+});
+
+test("rejects needs_validation finding with high or critical severity", () => {
+  const errors = validateFindings({
+    repo_commit: "abc1234",
+    findings: [
+      {
+        id: "AUD-005",
+        title: "Unverified critical lead",
+        lens: "security",
+        severity: "critical",
+        verdict: "needs_validation",
+        proof_rung: "needs_validation",
+        unresolved_fact: "Need to check IAM policy.",
+      },
+    ],
+  });
+  assert.ok(errors.some((e) => e.includes("needs_validation finding must have severity 'none'")));
+});
+
+test("rejects confirmed finding with disproved or needs_validation proof_rung", () => {
+  const f = baseConfirmedFinding();
+  f.proof_rung = "disproved";
+  const errors = validateFindings({ repo_commit: "abc1234", findings: [f] });
+  assert.ok(errors.some((e) => e.includes("confirmed finding must have proof_rung")));
+});
+
+test("rejects rejected finding without disproved proof_rung or verifier_notes", () => {
+  const errors = validateFindings({
+    repo_commit: "abc1234",
+    findings: [
+      {
+        id: "AUD-006",
+        title: "Bad rejected record",
+        lens: "correctness",
+        severity: "low",
+        verdict: "rejected",
+        proof_rung: "verified_by_source",
+      },
+    ],
+  });
+  assert.ok(errors.some((e) => e.includes("rejected finding must have severity 'none'")));
+  assert.ok(errors.some((e) => e.includes("rejected finding must have proof_rung 'disproved'")));
+  assert.ok(errors.some((e) => e.includes("rejected finding must include 'verifier_notes'")));
+});

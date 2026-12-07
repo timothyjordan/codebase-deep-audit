@@ -5,35 +5,40 @@ description: Orchestrate a multi-stage, multi-agent deep audit of an existing co
 
 # Codebase Deep Audit (Multi-Stage, Multi-Agent Orchestrator)
 
-Run a **read-only, evidence-backed, holistic audit** of an existing repository—ideal for codebases with unreviewed PR history, agentic/AI-generated code, or accumulated design debt.
+Run a **read-only, evidence-backed, holistic audit** of an existing repository—ideal for codebases with unreviewed PR history, agentic/AI-generated code, or accumulated design and data-storage debt.
 
 > **Core Invariants**
-> 1. **Read-only by default:** Never modify tracked repository source files during the audit. Write all working state and reports to the audit output directory (default: `<repo>/.audit/<YYYY-MM-DD>-run-<N>/` if `.audit/` is gitignored, otherwise `/tmp/codebase-audit/<repo-name>/<YYYY-MM-DD>-run-<N>/` or the session scratch directory).
+> 1. **Read-only by default:** Never modify tracked repository source files during the audit. Write all working state and reports to the audit output directory (default: `<repo>/.audit/<YYYY-MM-DD>-run-<N>/` if `.audit/` is gitignored, otherwise `/tmp/codebase-audit/<repo-name>/<YYYY-MM-DD>-run-<N>/` with `0700` permissions, or your session scratch directory).
 > 2. **Deterministic tools before LLMs:** Run fast static scanners and Git forensics first so agent reasoning focuses on semantic flaws, business logic, data integrity, and architecture.
 > 3. **Adversarial separation:** The agent that proposes a finding **must never** be the agent that confirms it.
 > 4. **Tracker-agnostic human gate:** Never auto-file issues into Linear, GitHub, or Jira without first presenting the consolidated report and asking the user which findings to file and where.
 
 ---
 
-## Bundled Resources
+## Bundled Resources & Harness Portability
 
-Read these resource files as you reach each stage (via `get_skill_resources` if not already on disk):
-- `scripts/prescan.sh` — Auto-detects repo stack, Git churn hotspots, and installed deterministic CLI scanners; runs them safely and writes structured outputs.
-- `scripts/validate-findings.mjs` — Zero-dependency Node.js validator for `coverage-ledger.json` and `findings.json`.
-- `references/lens-prompts.md` — Specialist prompts for all 6 audit lenses (Security, Data Storage & Schema, Correctness & Reliability, Architecture & Code Health, Spec Truthfulness, Retroactive Pattern Sweep).
-- `references/verifier-and-consolidator.md` — Prompts for the Fresh Adversarial Verifier ("Refute-or-Promote") and Consolidator.
-- `references/issue-filing-adapters.md` — Tracker-agnostic filing recipes (Linear, GitHub Issues, Jira, Markdown/JSON/CSV export).
+Resolve all bundled script and reference paths relative to `<skill-dir>` (the directory containing this `SKILL.md`, e.g., `~/.claude/skills/codebase-deep-audit`, or via your harness's skill-resource reader such as Antigravity's `get_skill_resources`). Do **not** assume the current working directory is `<skill-dir>`—your working directory is the repository under audit.
+
+- `<skill-dir>/scripts/prescan.sh` — Auto-detects repo stack, Git churn hotspots, and installed deterministic CLI scanners; runs them safely (`umask 077`, redacted secrets, separated stderr) and writes structured outputs.
+- `<skill-dir>/scripts/validate-findings.mjs` — Zero-dependency Node.js validator for `coverage-ledger.json` and `findings.json`.
+- `<skill-dir>/references/lens-prompts.md` — Specialist prompts for all 6 audit lenses (Security, Data Storage & Schema, Correctness & Reliability, Architecture & Code Health, Spec Truthfulness, Retroactive Pattern Sweep).
+- `<skill-dir>/references/verifier-and-consolidator.md` — Prompts for the Fresh Adversarial Verifier ("Refute-or-Promote") and Consolidator.
+- `<skill-dir>/references/issue-filing-adapters.md` — Tracker-agnostic filing recipes (Linear, GitHub Issues, Jira, Markdown/JSON/CSV export).
+
+**Per-harness equivalents for orchestration steps:**
+- *List installed skills:* Antigravity `list_skills`; Claude Code / Codex / Cursor inspect installed skill directories or available slash commands.
+- *Spawn isolated parallel subagents:* Antigravity `invoke_subagent` (read-only `research` for code hunters, `self` when running external scanner skills); Claude Code `Agent` tool (`Explore` or isolated subagents); Codex/Cursor parallel subagents or sequential clean-context passes if parallel subagents are unavailable.
 
 ---
 
 ## Stage 0: Scope, Skill Discovery & Deterministic Pre-Scan
 
 1. **Discover installed third-party skills:**
-   Call `list_skills` to check if specialized third-party audit skills are available in this environment—for example:
-   - Security: `security-audit` (Cloudflare), `security-review` (Sentry / Anthropic), `cybedefend`, `static-analysis` / `insecure-defaults` / `fp-check` / `differential-review` / `supply-chain-risk-auditor` (Trail of Bits)
+   List installed skills available in this environment to check for specialized third-party audit skills—for example:
+   - Security: `security-audit` (Cloudflare), `security-review` (Sentry / Anthropic), `cybedefend`, `static-analysis` (CodeQL/Semgrep) / `insecure-defaults` / `fp-check` / `differential-review` / `supply-chain-risk-auditor` (Trail of Bits)
    - Logic / Architecture: `logical-codebase-audit`, `codebase-audit`, `reversa`
    - Issue trackers: `linear`, `github`, `jira`
-   Record any matches in `.audit/<run>/discovered-skills.json` so Stage 2 and Stage 5 delegate to them where appropriate.
+   Record any matches in `<audit-dir>/discovered-skills.json` so Stage 2 and Stage 5 delegate to them where appropriate.
 
 2. **Quick scoping check (ask at most once, only if unspecified):**
    If the user has not already specified:
@@ -43,9 +48,9 @@ Read these resource files as you reach each stage (via `get_skill_resources` if 
    If the user said "run a full audit" without constraints, default to **whole repo, `standard` depth** and proceed without blocking.
 
 3. **Run deterministic pre-scan & Git forensics:**
-   Execute `scripts/prescan.sh <repo-root> <audit-dir>/pre-scan`.
-   - Captures: Git commit SHA, language/framework inventory, top 30 high-churn files, recent commit history, and outputs from whichever CLIs are installed (`opengrep`/`semgrep`, `codeql`, `gitleaks`, `trivy`, `zizmor`, `jscpd`, `knip`, `vulture`, `ruff`, `npm audit`/`pip-audit`/`cargo audit`).
-   - Do **not** fail if optional CLIs are missing; record them in `pre-scan/tool-status.json` so the final report transparently notes scanner coverage.
+   Execute `bash <skill-dir>/scripts/prescan.sh <repo-root> <audit-dir>/pre-scan`.
+   - Captures: Git commit SHA, language/framework inventory, top 30 high-churn files, recent commit history, and outputs from whichever CLIs are installed (`opengrep`/`semgrep`, `gitleaks --redact`, `trivy`, `zizmor`, `jscpd`, `knip`, `vulture`, `ruff`, `npm audit`/`pip-audit`/`cargo audit`, `govulncheck`).
+   - Do **not** fail if optional CLIs are missing; `prescan.sh` records every tool's status in `<audit-dir>/pre-scan/tool-status.tsv` so the final report transparently notes scanner coverage.
 
 ---
 
@@ -78,17 +83,17 @@ Inspect the repository layout, build/config manifests, schema/migration files, a
    }
    ```
    - **Additive runs:** If a previous `<audit-dir>` exists for this repo, inspect its `coverage-ledger.json` and `findings.json` to prioritize uncovered units and files changed since the prior `repo_commit`.
-   - Validate with: `node scripts/validate-findings.mjs ledger <audit-dir>/coverage-ledger.json`.
+   - Validate with: `node <skill-dir>/scripts/validate-findings.mjs ledger <audit-dir>/coverage-ledger.json`.
 
 ---
 
 ## Stage 2: Parallel Multi-Lens Hunting (Multi-Agent Fan-Out)
 
-Load `references/lens-prompts.md` and launch **isolated parallel specialist subagents** (using `invoke_subagent` with `research` for read-only code analysis, or `self` when a subagent must run a third-party scanner skill).
+Read `<skill-dir>/references/lens-prompts.md` and spawn **isolated parallel specialist subagents** (read-only code hunters, or full-tool subagents when executing third-party scanner skills).
 
 Launch one subagent per applicable lens (and shard large modules across multiple subagents if a unit exceeds ~15k LOC):
 1. **Security & Trust Boundaries Hunter**
-   - *Third-party skill hook:* If `security-audit` (Cloudflare), `cybedefend`, `security-review` (Sentry), or Trail of Bits `insecure-defaults` / `static-analysis` is installed, instruct the hunter to look up and follow that skill's hunting rules in addition to the lens checklist.
+   - *Third-party skill hook:* If `security-audit` (Cloudflare), `cybedefend`, `security-review` (Sentry), or Trail of Bits `insecure-defaults` / `static-analysis` is installed, instruct the hunter to load and follow that skill's hunting rules in addition to the lens checklist.
 2. **Data Storage, Schema & Persistence Hunter**
    - Audits schemas, migrations, transaction boundaries, constraints/FKs/indexes, N+1 queries, race conditions on writes, cache/DB desync, unbounded growth, and PII/deletion lifecycles.
 3. **Correctness, Concurrency & Reliability Hunter**
@@ -107,16 +112,16 @@ Each subagent writes candidate findings to `<audit-dir>/candidates/<lens>.json` 
 
 ## Stage 3: Adversarial Verification — "Refute-or-Promote"
 
-Load `references/verifier-and-consolidator.md`.
+Read `<skill-dir>/references/verifier-and-consolidator.md`.
 
 1. **Spawn fresh verifier subagent(s)** (separate conversation context from all Stage 2 hunters).
 2. Partition candidate findings by lens or severity and give every verifier an explicit **kill mandate**:
    - Verify that every cited `file:line` exists and says what the hunter claimed.
    - Actively try to **disprove** each candidate by checking callers, middleware, framework auto-protections (ORM parameterization, CSRF/XSS escaping, DB RLS/constraints), and existing tests.
-   - Assign a verdict and proof rung:
-     - `confirmed` (`proven_by_test` | `reproduced` | `verified_by_source`) — Concrete failure path proven in current source.
-     - `needs_validation` — Plausible, source-grounded lead blocked by an exact unresolved runtime/environment fact (never assign Critical/High severity).
-     - `rejected` — Disproved; record brief reason so future runs don't re-report it.
+   - Assign a verdict, severity, and proof rung:
+     - `confirmed` (`proven_by_test` | `reproduced` | `verified_by_source`, severity `critical|high|medium|low`) — Concrete failure path proven in current source.
+     - `needs_validation` (`proof_rung: "needs_validation"`, `severity: "none"`) — Plausible, source-grounded lead blocked by an exact unresolved runtime/environment fact.
+     - `rejected` (`proof_rung: "disproved"`, `severity: "none"`) — Disproved; record brief `verifier_notes` so future runs don't re-report it.
 3. **Optional empirical proof (Deep mode or Critical/High findings):**
    If Trail of Bits `fp-check` is installed—or if the repo has a safe, isolated local test suite—spawn a verifier to confirm exploitability/reproducibility via a read-only check or temporary test (reverted before completion so the working tree stays clean).
 
@@ -129,12 +134,12 @@ Load `references/verifier-and-consolidator.md`.
 2. **Write & Validate `findings.json`:**
    Save the consolidated output to `<audit-dir>/findings.json` and run:
    ```bash
-   node scripts/validate-findings.mjs findings <audit-dir>/findings.json
+   node <skill-dir>/scripts/validate-findings.mjs findings <audit-dir>/findings.json
    ```
    Fix any schema or missing-evidence errors before proceeding.
 3. **Generate `AUDIT-REPORT.md`:**
    Write `<audit-dir>/AUDIT-REPORT.md` (and if running in an environment with user-facing artifacts, surface it as a readable Markdown artifact) containing:
-   - **Audit Metadata & Coverage:** Commit SHA, modules covered, deterministic tools run (and any missing), third-party skills used.
+   - **Audit Metadata & Coverage:** Commit SHA, modules covered, deterministic tools run (from `pre-scan/tool-status.tsv`), third-party skills used.
    - **Health Scorecard (0–10 per dimension)** backed by measured evidence.
    - **Proposed Issue Backlog (Grouped by Theme/Epic):** Summary table of all `confirmed` findings sorted by Severity (`critical` -> `high` -> `medium` -> `low`), showing ID, Title, Lens, Proof Rung, Affected File Count, and Systemic Cluster.
    - **Detailed Confirmed Findings:** Self-contained writeups (evidence, failure scenario, reproduction/test idea, minimal recommended fix).
@@ -150,12 +155,12 @@ Load `references/verifier-and-consolidator.md`.
 Prompt the user with two clear decisions:
 1. **Selection:** Which findings should be filed? (e.g., *All Confirmed*, *Critical + High only*, *specific IDs*, or *skip specific accepted-debt items*).
 2. **Destination:** Where should the approved issues be filed?
-   - **Linear** (via installed `linear` skill or Linear MCP — ask for target Project/Team and initial state such as `Triage` or `Todo`)
+   - **Linear** (via Linear MCP or installed `linear` skill — ask for target Project/Team and initial state such as `Triage` or `Todo`)
    - **GitHub Issues** (via `gh` CLI — ask for target repo and labels)
-   - **Jira** (via Jira CLI/MCP — ask for project key and issue type)
+   - **Jira** (via Jira MCP/CLI — ask for project key and issue type)
    - **Local Export** (Markdown task checklist, CSV, or JSON only — no external tracker)
 
-Once the user confirms, load `references/issue-filing-adapters.md` and execute the chosen adapter:
+Once the user confirms, read `<skill-dir>/references/issue-filing-adapters.md` and execute the chosen adapter (never interpolating issue bodies inside double-quoted shell arguments):
 - Group issues cleanly under **Parent Epics / Labels by Audit Lens** (e.g., `[Audit] Security & AuthZ`, `[Audit] Data Storage & Schema`, `[Audit] Correctness & Reliability`, `[Audit] Architecture & Cleanup`).
 - Make every filed issue **self-contained for a future fixing chat** (file:line citations, root cause, reproduction test idea, and minimal fix steps).
 - Write the created external issue IDs/URLs back into `<audit-dir>/findings.json` (`external_issue_id`, `external_issue_url`) for traceability.
