@@ -95,6 +95,7 @@ Read `<skill-dir>/references/lens-prompts.md` and spawn **isolated parallel spec
 Launch one subagent per applicable lens (and shard large modules across multiple subagents if a unit exceeds ~15k LOC):
 1. **Security & Trust Boundaries Hunter**
    - *Third-party skill hook:* If `security-audit` (Cloudflare), `cybedefend`, `security-review` (Sentry), or Trail of Bits `insecure-defaults` / `static-analysis` is installed, instruct the hunter to load and follow that skill's hunting rules in addition to the lens checklist.
+   - *Pre-scan & allowlist handoff:* Pass `<audit-dir>/pre-scan/tool-status.tsv` and all security scanner outputs so the hunter inspects every `repo_allowlist_present` suppression file (`.gitleaksignore`, `.trivyignore`, `.semgrepignore`, `.cargo/audit.toml`, `zizmor.yml`, etc.) and promotes any real secret or CVE hidden by it.
 2. **Data Storage, Schema & Persistence Hunter**
    - Audits schemas, migrations, transaction boundaries, constraints/FKs/indexes, N+1 queries, race conditions on writes, cache/DB desync, unbounded growth, and PII/deletion lifecycles.
 3. **Correctness, Concurrency & Reliability Hunter**

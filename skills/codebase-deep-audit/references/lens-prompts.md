@@ -3,7 +3,7 @@
 Give each parallel Stage 2 subagent:
 1. `<audit-dir>/architecture.md`
 2. Its assigned units from `<audit-dir>/coverage-ledger.json`
-3. Relevant files from `<audit-dir>/pre-scan/`
+3. Relevant files from `<audit-dir>/pre-scan/` (always including `pre-scan/tool-status.tsv` for the Security hunter)
 4. The exact lens instructions below.
 
 ## Common Candidate Output Format (All Lenses)
@@ -31,7 +31,7 @@ Focus on boundary failures scanners miss:
 - **Privilege Escalation & Role Checks:** Admin/internal routes checking authentication but not role/permission, mass-assignment of privileged fields (`isAdmin`, `role`, `plan`), or client-trusted IDs/prices.
 - **Injection & Unsafe Sinks:** Raw SQL interpolation, shell command execution with user input, SSRF on user-supplied URLs, path traversal, unsafe deserialization, template/XSS injection.
 - **Fail-Open Defaults & Secrets:** Hardcoded fallback secrets (`env.SECRET || "dev"`), permissive CORS (`*` with credentials), disabled TLS verification, webhook signature bypasses, leaked stack traces or PII in API errors/logs.
-- **Pre-scan Triage:** Inspect any findings in `pre-scan/opengrep.json` or `pre-scan/semgrep.json` (whichever exists), plus `trivy.json`, `gitleaks-report.json`, and `zizmor.txt`, and promote real, reachable issues.
+- **Pre-scan Triage & Repo Allowlist Review:** Read `pre-scan/tool-status.tsv`, plus `pre-scan/opengrep.json` or `pre-scan/semgrep.json` (whichever exists), `trivy.json`, `gitleaks-report.json`, and `zizmor.txt`, promoting real, reachable issues. For every `repo_allowlist_present` row in `pre-scan/tool-status.tsv` (such as `.gitleaksignore`, `.trivyignore`, `trivy-secret.yaml`, `.semgrepignore`, `zizmor.yml`, `.github/zizmor.yml`, or `.cargo/audit.toml`), open the named file, inspect every suppressed fingerprint, CVE, path, or rule against the source and Git history, and promote any real secret, vulnerability, or flaw hidden by the allowlist.
 
 ---
 
