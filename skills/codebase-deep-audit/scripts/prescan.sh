@@ -116,9 +116,9 @@ TOOL_STATUS="$OUT_DIR/tool-status.tsv"
 printf "tool\tstatus\toutput_file\tnotes\n" > "$TOOL_STATUS"
 
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  if git ls-files 2>/dev/null | grep -qE '(^|/)\.audit/'; then
+  if [ -n "$(git ls-files -- '.audit' ':(glob)**/.audit/**' 2>/dev/null)" ]; then
     printf "tracked-audit-dir\trepo_allowlist_present\t.audit\ttracked .audit files present; review in Security lens\n" >> "$TOOL_STATUS"
-  elif [ -n "$(git log --all -n 1 -- .audit 2>/dev/null)" ]; then
+  elif [ -n "$(git log --all -n 1 -- '.audit' ':(glob)**/.audit/**' 2>/dev/null)" ]; then
     printf "historical-audit-dir\trepo_allowlist_present\t.audit\t.audit files existed in git history; review in Security lens\n" >> "$TOOL_STATUS"
   fi
 fi
