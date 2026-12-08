@@ -101,13 +101,16 @@ run_tool() {
   fi
 }
 
-# 1. SAST: Opengrep or Semgrep
+# 1. SAST: Opengrep or Semgrep (disable inline nosemgrep suppressions)
 if command -v opengrep >/dev/null 2>&1; then
-  run_tool "opengrep" "opengrep" "opengrep.json" opengrep scan --config auto --json --quiet .
+  run_tool "opengrep" "opengrep" "opengrep.json" opengrep scan --config auto --disable-nosem --json --quiet .
 elif command -v semgrep >/dev/null 2>&1; then
-  run_tool "semgrep" "semgrep" "semgrep.json" semgrep scan --config auto --json --quiet .
+  run_tool "semgrep" "semgrep" "semgrep.json" semgrep scan --config auto --disable-nosem --json --quiet .
 else
   printf "opengrep/semgrep\tnot_installed\t-\tinstall opengrep or semgrep for SAST\n" >> "$TOOL_STATUS"
+fi
+if [ -f ".semgrepignore" ]; then
+  printf "semgrep-ignore\trepo_allowlist_present\t.semgrepignore\treview ignore list in Security lens\n" >> "$TOOL_STATUS"
 fi
 
 # 2. Secrets: Gitleaks (always --redact, --ignore-gitleaks-allow, and isolated external config)
@@ -132,7 +135,9 @@ fi
 if command -v trivy >/dev/null 2>&1; then
   echo "==> Running trivy..."
   : > "$OUT_DIR/.trivyignore"
-  : > "$OUT_DIR/.trivy-secret.yaml"
+  # Point --secret-config at a nonexistent path inside $OUT_DIR so Trivy uses built-in rules
+  # (an empty YAML file causes a decode EOF error) without reading repo trivy-secret.yaml.
+  rm -f "$OUT_DIR/.trivy-secret.yaml"
   if trivy fs --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
     printf "trivy\tran_ok\ttrivy.json\t\n" >> "$TOOL_STATUS"
   else
@@ -149,9 +154,14 @@ else
   printf "trivy\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
 fi
 
-# 4. GitHub Actions Security: zizmor
+# 4. GitHub Actions Security: zizmor (ignore repo zizmor.yml suppression rules)
 if [ -d ".github/workflows" ]; then
-  run_tool "zizmor" "zizmor" "zizmor.txt" zizmor .github/workflows
+  run_tool "zizmor" "zizmor" "zizmor.txt" zizmor --no-config .github/workflows
+  for zcfg in "zizmor.yml" ".github/zizmor.yml"; do
+    if [ -f "$zcfg" ]; then
+      printf "zizmor-config\trepo_allowlist_present\t%s\treview ignore list in Security lens\n" "$zcfg" >> "$TOOL_STATUS"
+    fi
+  done
 fi
 
 # 5. Copy-Paste / Clone Detection: jscpd (use explicit config outside repo to ignore .jscpd.json)

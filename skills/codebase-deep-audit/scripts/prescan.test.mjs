@@ -37,10 +37,11 @@ function makeTestFixture() {
   createStub(binDir, "jscpd", `echo "$*" > "${markerDir}/jscpd.args"`);
   createStub(binDir, "gitleaks", `echo "$*" > "${markerDir}/gitleaks.args"`);
   createStub(binDir, "trivy", `echo "$*" > "${markerDir}/trivy.args"`);
+  createStub(binDir, "opengrep", `echo "$*" > "${markerDir}/opengrep.args"`);
   createStub(binDir, "npm", `echo "$*" > "${markerDir}/npm.called"`);
 
   // Hermetic no-op stubs for all other optional scanners probed by prescan.sh
-  for (const tool of ["opengrep", "semgrep", "zizmor", "ruff", "cargo-audit", "govulncheck"]) {
+  for (const tool of ["semgrep", "zizmor", "ruff", "cargo-audit", "govulncheck"]) {
     createStub(binDir, tool, "exit 0");
   }
 
@@ -85,6 +86,10 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
 
     const escapedOut = outDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+    // opengrep must disable inline nosemgrep suppressions
+    const opengrepArgs = fs.readFileSync(path.join(markerDir, "opengrep.args"), "utf8");
+    assert.match(opengrepArgs, /--disable-nosem/);
+
     // gitleaks must use --redact, --ignore-gitleaks-allow, and external config/ignore files
     const gitleaksArgs = fs.readFileSync(path.join(markerDir, "gitleaks.args"), "utf8");
     assert.match(gitleaksArgs, /--redact/);
@@ -92,11 +97,12 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     assert.match(gitleaksArgs, new RegExp(`--config ${escapedOut}/\\.gitleaks\\.toml`));
     assert.match(gitleaksArgs, new RegExp(`--gitleaks-ignore-path ${escapedOut}/\\.gitleaksignore`));
 
-    // trivy must isolate config, ignorefile, and secret-config outside the repo
+    // trivy must isolate config, ignorefile, and secret-config (nonexistent path to avoid empty-YAML EOF)
     const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
     assert.match(trivyArgs, /--config \/dev\/null/);
     assert.match(trivyArgs, new RegExp(`--ignorefile ${escapedOut}/\\.trivyignore`));
     assert.match(trivyArgs, new RegExp(`--secret-config ${escapedOut}/\\.trivy-secret\\.yaml`));
+    assert.equal(fs.existsSync(path.join(outDir, ".trivy-secret.yaml")), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
