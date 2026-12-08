@@ -40,7 +40,8 @@ REPO_ABS="$(pwd)"
 
 # Compute AUDIT_EXCLUDE_REL only when OUT_DIR lives inside the audited repo:
 # - Default to exact OUT_REL.
-# - Widen to parent of `pre-scan` only when that parent has NO tracked git files (or outside git).
+# - Widen to parent of `pre-scan` only when that parent has NO tracked git files (in git repos)
+#   and NO unexpected foreign files (outside git, only `pre-scan` and `discovered-skills.json`).
 # - Widen to `.audit` only when in a git repo where `.audit/` is gitignored and has NO tracked files.
 OUT_REL=""
 AUDIT_EXCLUDE_REL=""
@@ -50,9 +51,16 @@ case "$OUT_DIR" in
     AUDIT_EXCLUDE_REL="$OUT_REL"
     if [ "${OUT_REL%/pre-scan}" != "$OUT_REL" ] && [ -n "${OUT_REL%/pre-scan}" ]; then
       _parent="${OUT_REL%/pre-scan}"
-      if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
-        || [ -z "$(git ls-files -- "$_parent" 2>/dev/null)" ]; then
-        AUDIT_EXCLUDE_REL="$_parent"
+      if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        if [ -z "$(git ls-files -- "$_parent" 2>/dev/null)" ]; then
+          AUDIT_EXCLUDE_REL="$_parent"
+        fi
+      else
+        # Non-git dir: widen to parent only if it contains nothing besides pre-scan and discovered-skills.json
+        _foreign="$(find "./$_parent" -mindepth 1 -maxdepth 1 ! -name 'pre-scan' ! -name 'discovered-skills.json' 2>/dev/null | head -n 1)"
+        if [ -z "$_foreign" ]; then
+          AUDIT_EXCLUDE_REL="$_parent"
+        fi
       fi
     fi
     if [[ "$OUT_REL" == .audit/* || "$OUT_REL" == ".audit" ]] \
@@ -117,6 +125,8 @@ printf "tool\tstatus\toutput_file\tnotes\n" > "$TOOL_STATUS"
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   if git ls-files 2>/dev/null | grep -qE '(^|/)\.audit/'; then
     printf "tracked-audit-dir\trepo_allowlist_present\t.audit\ttracked .audit files present; review in Security lens\n" >> "$TOOL_STATUS"
+  elif [ -n "$(git log --all -n 1 -- .audit 2>/dev/null)" ]; then
+    printf "historical-audit-dir\trepo_allowlist_present\t.audit\t.audit files existed in git history; review in Security lens\n" >> "$TOOL_STATUS"
   fi
 fi
 
@@ -152,19 +162,20 @@ fi
 
 # 2. Secrets: Gitleaks (always --redact, --ignore-gitleaks-allow, isolated external config)
 if command -v gitleaks >/dev/null 2>&1; then
-  if [ -n "$AUDIT_EXCLUDE_REL" ]; then
-    AUDIT_EXCL_RE="$(printf '%s' "$AUDIT_EXCLUDE_REL" | sed -e 's/[.[\*^$()+?{|\\]/\\&/g')"
-    printf '[extend]\nuseDefault = true\n\n[allowlist]\npaths = [\x27\x27\x27^%s/\x27\x27\x27]\n' "$AUDIT_EXCL_RE" > "$OUT_DIR/.gitleaks.toml"
-  else
-    printf '[extend]\nuseDefault = true\n' > "$OUT_DIR/.gitleaks.toml"
-  fi
-  : > "$OUT_DIR/.gitleaksignore"
   GITLEAKS_MODE_FLAGS=()
   GITLEAKS_MODE_NOTE="git history"
   if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     GITLEAKS_MODE_FLAGS=(--no-git)
     GITLEAKS_MODE_NOTE="no-git directory scan"
   fi
+  # Only allowlist AUDIT_EXCLUDE_REL in --no-git mode (git mode scans history, never untracked output)
+  if [ "${#GITLEAKS_MODE_FLAGS[@]}" -gt 0 ] && [ -n "$AUDIT_EXCLUDE_REL" ]; then
+    AUDIT_EXCL_RE="$(printf '%s' "$AUDIT_EXCLUDE_REL" | sed -e 's/[.[\*^$()+?{|\\]/\\&/g')"
+    printf '[extend]\nuseDefault = true\n\n[allowlist]\npaths = [\x27\x27\x27^%s/\x27\x27\x27]\n' "$AUDIT_EXCL_RE" > "$OUT_DIR/.gitleaks.toml"
+  else
+    printf '[extend]\nuseDefault = true\n' > "$OUT_DIR/.gitleaks.toml"
+  fi
+  : > "$OUT_DIR/.gitleaksignore"
   echo "==> Running gitleaks (redacted, isolated config, $GITLEAKS_MODE_NOTE)..."
   if gitleaks detect --source . "${GITLEAKS_MODE_FLAGS[@]}" --no-banner --redact --ignore-gitleaks-allow --config "$OUT_DIR/.gitleaks.toml" --gitleaks-ignore-path "$OUT_DIR/.gitleaksignore" --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
     printf "gitleaks\tran_ok\tgitleaks-report.json\tredacted; isolated default config (%s)\n" "$GITLEAKS_MODE_NOTE" >> "$TOOL_STATUS"

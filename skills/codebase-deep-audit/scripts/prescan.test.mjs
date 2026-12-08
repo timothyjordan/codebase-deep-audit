@@ -141,6 +141,31 @@ test("git repo with gitignored untracked .audit/ excludes prior runs under .audi
 
     const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
     assert.match(trivyArgs, /--skip-dirs \.audit(\s|$)/);
+
+    // In git mode, gitleaks scans history only so .gitleaks.toml must NOT allowlist .audit/
+    const gitleaksCfg = fs.readFileSync(path.join(outDir, ".gitleaks.toml"), "utf8");
+    assert.doesNotMatch(gitleaksCfg, /\[allowlist\]/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("non-git fixture with foreign .audit/keys.env does NOT widen exclusion to .audit/", () => {
+  const { root, repoDir, binDir, markerDir } = makeTestFixture();
+  try {
+    fs.mkdirSync(path.join(repoDir, ".audit"), { recursive: true });
+    fs.writeFileSync(path.join(repoDir, ".audit", "keys.env"), "AWS_KEY=test\n");
+
+    const outDir = path.join(repoDir, ".audit", "pre-scan");
+    const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
+    const res = spawnSync("bash", [PRESCAN_SH, repoDir, outDir], { env, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+
+    const fileList = fs.readFileSync(path.join(outDir, "file-list.txt"), "utf8");
+    assert.match(fileList, /\.audit\/keys\.env/);
+
+    const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
+    assert.match(trivyArgs, /--skip-dirs \.audit\/pre-scan(\s|$)/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
