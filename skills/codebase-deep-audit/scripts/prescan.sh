@@ -38,9 +38,18 @@ OUT_DIR="$(cd "$OUT_DIR" && pwd)" || { echo "ERROR: Cannot resolve $OUT_DIR" >&2
 cd "$REPO_ROOT" || { echo "ERROR: Cannot cd to $REPO_ROOT" >&2; exit 1; }
 REPO_ABS="$(pwd)"
 
+# Compute OUT_DIR relative to REPO_ABS only when OUT_DIR lives inside the audited repo.
+# We exclude ONLY this exact output folder (never arbitrary `.audit/` folders in the repo).
+OUT_REL=""
+case "$OUT_DIR" in
+  "$REPO_ABS"/*)
+    OUT_REL="${OUT_DIR#"$REPO_ABS"/}"
+    ;;
+esac
+
 echo "==> Capturing repo metadata & Git forensics..."
 {
-  echo "repo_root: $(pwd)"
+  echo "repo_root: $REPO_ABS"
   echo "timestamp_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     echo "git_head: $(git rev-parse HEAD 2>/dev/null || echo unknown)"
@@ -62,18 +71,22 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git log -n 50 --oneline --stat=120,80 > "$OUT_DIR/git-recent-commits.txt" 2>/dev/null || true
 fi
 
-# File & extension inventory (excluding common vendor/build dirs)
-find . -maxdepth 5 \
-  -not -path '*/.git/*' \
-  -not -path '*/node_modules/*' \
-  -not -path '*/.next/*' \
-  -not -path '*/dist/*' \
-  -not -path '*/build/*' \
-  -not -path '*/target/*' \
-  -not -path '*/.venv/*' \
-  -not -path '*/venv/*' \
-  -not -path '*/.audit/*' \
-  -type f 2>/dev/null > "$OUT_DIR/file-list.txt" || true
+# File & extension inventory (excluding common vendor/build dirs and only OUT_REL if inside repo)
+FIND_EXCLUDES=(
+  -not -path '*/.git/*'
+  -not -path '*/node_modules/*'
+  -not -path '*/.next/*'
+  -not -path '*/dist/*'
+  -not -path '*/build/*'
+  -not -path '*/target/*'
+  -not -path '*/.venv/*'
+  -not -path '*/venv/*'
+)
+if [ -n "$OUT_REL" ]; then
+  FIND_EXCLUDES+=(-not -path "./$OUT_REL/*")
+fi
+
+find . -maxdepth 5 "${FIND_EXCLUDES[@]}" -type f 2>/dev/null > "$OUT_DIR/file-list.txt" || true
 
 awk -F/ '{n=$NF; if (n ~ /[^.]\.[^.\/]+$/) {sub(/.*\./, "", n); print tolower(n)}}' "$OUT_DIR/file-list.txt" \
   | sort | uniq -c | sort -rn | head -n 30 \
@@ -83,6 +96,12 @@ awk -F/ '{n=$NF; if (n ~ /[^.]\.[^.\/]+$/) {sub(/.*\./, "", n); print tolower(n)
 # Stderr is sent to <outfile>.stderr so JSON stdout files remain cleanly parseable.
 TOOL_STATUS="$OUT_DIR/tool-status.tsv"
 printf "tool\tstatus\toutput_file\tnotes\n" > "$TOOL_STATUS"
+
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if git ls-files 2>/dev/null | grep -qE '(^|/)\.audit/'; then
+    printf "tracked-audit-dir\trepo_allowlist_present\t.audit\ttracked .audit files present; review in Security lens\n" >> "$TOOL_STATUS"
+  fi
+fi
 
 run_tool() {
   local name="$1"
@@ -114,9 +133,14 @@ if [ -f ".semgrepignore" ]; then
   printf "semgrep-ignore\trepo_allowlist_present\t.semgrepignore\treview ignore list in Security lens\n" >> "$TOOL_STATUS"
 fi
 
-# 2. Secrets: Gitleaks (always --redact, --ignore-gitleaks-allow, isolated external config, skip .audit/)
+# 2. Secrets: Gitleaks (always --redact, --ignore-gitleaks-allow, isolated external config)
 if command -v gitleaks >/dev/null 2>&1; then
-  printf '[extend]\nuseDefault = true\n\n[allowlist]\npaths = [\x27\x27\x27(^|/)\\.audit/\x27\x27\x27]\n' > "$OUT_DIR/.gitleaks.toml"
+  if [ -n "$OUT_REL" ]; then
+    OUT_REL_RE="$(printf '%s' "$OUT_REL" | sed -e 's/[.[\*^$()+?{|\\]/\\&/g')"
+    printf '[extend]\nuseDefault = true\n\n[allowlist]\npaths = [\x27\x27\x27^%s/\x27\x27\x27]\n' "$OUT_REL_RE" > "$OUT_DIR/.gitleaks.toml"
+  else
+    printf '[extend]\nuseDefault = true\n' > "$OUT_DIR/.gitleaks.toml"
+  fi
   : > "$OUT_DIR/.gitleaksignore"
   GITLEAKS_MODE_FLAGS=()
   GITLEAKS_MODE_NOTE="git history"
@@ -138,14 +162,18 @@ else
   printf "gitleaks\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
 fi
 
-# 3. SCA / IaC / Containers: Trivy (vuln+secret+misconfig, skip .audit, isolated config/ignore)
+# 3. SCA / IaC / Containers: Trivy (vuln+secret+misconfig, isolated config/ignore, skip only OUT_REL)
 if command -v trivy >/dev/null 2>&1; then
   echo "==> Running trivy..."
   : > "$OUT_DIR/.trivyignore"
   # Point --secret-config at a nonexistent path inside $OUT_DIR so Trivy uses built-in rules
   # (an empty YAML file causes a decode EOF error) without reading repo trivy-secret.yaml.
   rm -f "$OUT_DIR/.trivy-secret.yaml"
-  if trivy fs --scanners vuln,secret,misconfig --tf-exclude-downloaded-modules --skip-dirs .audit --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
+  TRIVY_SKIP_FLAGS=()
+  if [ -n "$OUT_REL" ]; then
+    TRIVY_SKIP_FLAGS=(--skip-dirs "$OUT_REL")
+  fi
+  if trivy fs --scanners vuln,secret,misconfig --tf-exclude-downloaded-modules "${TRIVY_SKIP_FLAGS[@]}" --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
     printf "trivy\tran_ok\ttrivy.json\t\n" >> "$TOOL_STATUS"
   else
     rc=$?
@@ -178,8 +206,12 @@ fi
 # 5. Copy-Paste / Clone Detection: jscpd (run from neutral $OUT_DIR so repo .jscpd.json and package.json are ignored)
 if command -v jscpd >/dev/null 2>&1; then
   printf '{"reporters":["console"]}\n' > "$OUT_DIR/.jscpd-config.json"
+  JSCPD_IGNORE="**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.venv/**,**/venv/**,**/target/**,**/.next/**"
+  if [ -n "$OUT_REL" ]; then
+    JSCPD_IGNORE="${JSCPD_IGNORE},${REPO_ABS}/${OUT_REL}/**"
+  fi
   echo "==> Running jscpd..."
-  if (cd "$OUT_DIR" && jscpd --config "$OUT_DIR/.jscpd-config.json" --output "$OUT_DIR/jscpd-report" --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.audit/**,**/.venv/**,**/venv/**,**/target/**,**/.next/**" "$REPO_ABS") > "$OUT_DIR/jscpd.txt" 2> "$OUT_DIR/jscpd.txt.stderr"; then
+  if (cd "$OUT_DIR" && jscpd --config "$OUT_DIR/.jscpd-config.json" --output "$OUT_DIR/jscpd-report" --ignore "$JSCPD_IGNORE" "$REPO_ABS") > "$OUT_DIR/jscpd.txt" 2> "$OUT_DIR/jscpd.txt.stderr"; then
     printf "jscpd\tran_ok\tjscpd.txt\t\n" >> "$TOOL_STATUS"
   else
     rc=$?
@@ -191,7 +223,9 @@ fi
 
 # 6. Ecosystem-specific dependency & dead-code checks
 if [ -f "package.json" ]; then
-  if [ -f ".npmrc" ] && [ "$ALLOW_REPO_EXEC" != "1" ]; then
+  if [ ! -f "package-lock.json" ] && [ ! -f "npm-shrinkwrap.json" ]; then
+    printf "npm-audit\tskipped_no_npm_lockfile\t-\tpackage-lock.json or npm-shrinkwrap.json required (rely on trivy)\n" >> "$TOOL_STATUS"
+  elif [ -f ".npmrc" ] && [ "$ALLOW_REPO_EXEC" != "1" ]; then
     printf "npm-audit\tskipped_repo_npmrc\t-\trepo .npmrc present; pass --allow-repo-exec on trusted repos (or rely on trivy)\n" >> "$TOOL_STATUS"
   else
     run_tool "npm-audit" "npm" "npm-audit.json" env npm_config_registry=https://registry.npmjs.org/ npm audit --json
@@ -213,9 +247,13 @@ if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ]; then
   else
     printf "pip-audit\tskipped_no_requirements_txt\t-\tpyproject-only repo; never audit host python env (rely on trivy)\n" >> "$TOOL_STATUS"
   fi
-  run_tool "ruff" "ruff" "ruff.json" ruff check --isolated --output-format json .
+  run_tool "ruff" "ruff" "ruff.json" ruff check --isolated --no-cache --output-format json .
   : > "$OUT_DIR/.vulture-empty.toml"
-  run_tool "vulture" "vulture" "vulture.txt" vulture --config "$OUT_DIR/.vulture-empty.toml" --exclude "*/.git/*,*/.venv/*,*/venv/*,*/node_modules/*,*/dist/*,*/build/*,*/target/*,*/.next/*,*/.audit/*" .
+  VULTURE_EXCLUDE="*/.git/*,*/.venv/*,*/venv/*,*/node_modules/*,*/dist/*,*/build/*,*/target/*,*/.next/*"
+  if [ -n "$OUT_REL" ]; then
+    VULTURE_EXCLUDE="${VULTURE_EXCLUDE},./${OUT_REL}/*"
+  fi
+  run_tool "vulture" "vulture" "vulture.txt" vulture --config "$OUT_DIR/.vulture-empty.toml" --exclude "$VULTURE_EXCLUDE" .
 fi
 
 if [ -f "Cargo.lock" ]; then

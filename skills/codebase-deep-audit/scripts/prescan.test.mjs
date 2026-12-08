@@ -14,7 +14,7 @@ function createStub(binDir, name, scriptBody) {
   return filePath;
 }
 
-function makeTestFixture() {
+function makeTestFixture({ withNpmLock = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "prescan-test-"));
   const repoDir = path.join(root, "repo");
   const binDir = path.join(root, "bin");
@@ -25,6 +25,9 @@ function makeTestFixture() {
   fs.mkdirSync(markerDir, { recursive: true });
 
   fs.writeFileSync(path.join(repoDir, "package.json"), '{"name":"demo","version":"1.0.0"}\n');
+  if (withNpmLock) {
+    fs.writeFileSync(path.join(repoDir, "package-lock.json"), '{"name":"demo","lockfileVersion":3}\n');
+  }
   fs.writeFileSync(path.join(repoDir, "requirements.txt"), "requests==2.32.0\n");
   fs.writeFileSync(path.join(repoDir, ".gitignore"), ".audit/\n");
   fs.writeFileSync(path.join(repoDir, "src", "Makefile"), "all:\n\techo ok\n");
@@ -38,10 +41,11 @@ function makeTestFixture() {
   createStub(binDir, "gitleaks", `echo "$*" > "${markerDir}/gitleaks.args"`);
   createStub(binDir, "trivy", `echo "$*" > "${markerDir}/trivy.args"`);
   createStub(binDir, "opengrep", `echo "$*" > "${markerDir}/opengrep.args"`);
+  createStub(binDir, "ruff", `echo "$*" > "${markerDir}/ruff.args"`);
   createStub(binDir, "npm", `echo "$*" > "${markerDir}/npm.called"`);
 
   // Hermetic no-op stubs for all other optional scanners probed by prescan.sh
-  for (const tool of ["semgrep", "zizmor", "ruff", "cargo-audit", "govulncheck"]) {
+  for (const tool of ["semgrep", "zizmor", "cargo-audit", "govulncheck"]) {
     createStub(binDir, tool, "exit 0");
   }
 
@@ -51,7 +55,8 @@ function makeTestFixture() {
 test("default prescan skips knip and pip-audit, extracts basename extensions, and isolates scanner configs", () => {
   const { root, repoDir, binDir, markerDir } = makeTestFixture();
   try {
-    const outDir = path.join(root, "out");
+    // Use an outDir INSIDE the repo to verify exact OUT_REL scoping
+    const outDir = path.join(repoDir, ".audit", "run-1", "pre-scan");
     const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
     const res = spawnSync("bash", [PRESCAN_SH, repoDir, outDir], { env, encoding: "utf8" });
     assert.equal(res.status, 0, res.stderr);
@@ -59,7 +64,7 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     // Repo-exec tools must NOT run by default
     assert.equal(fs.existsSync(path.join(markerDir, "knip.called")), false);
     assert.equal(fs.existsSync(path.join(markerDir, "pip-audit.called")), false);
-    // npm audit runs when no .npmrc is present
+    // npm audit runs when package-lock.json is present and no .npmrc exists
     assert.equal(fs.existsSync(path.join(markerDir, "npm.called")), true);
 
     const status = fs.readFileSync(path.join(outDir, "tool-status.tsv"), "utf8");
@@ -75,41 +80,60 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
 
     const escapedOut = outDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-    // vulture and jscpd must exclude .venv, venv, target, .next and isolate repo configs
+    // ruff must pass --isolated and --no-cache so repo stays read-only
+    const ruffArgs = fs.readFileSync(path.join(markerDir, "ruff.args"), "utf8");
+    assert.match(ruffArgs, /--isolated/);
+    assert.match(ruffArgs, /--no-cache/);
+
+    // vulture and jscpd must exclude .venv, target, .next and only exact OUT_REL (not blanket */.audit/*)
     const vultureArgs = fs.readFileSync(path.join(markerDir, "vulture.args"), "utf8");
     assert.match(vultureArgs, new RegExp(`--config ${escapedOut}/\\.vulture-empty\\.toml`));
     assert.match(vultureArgs, /--exclude .*\*\/\.venv\/\*/);
-    assert.match(vultureArgs, /\*\/target\/\*/);
-    assert.match(vultureArgs, /\*\/\.next\/\*/);
+    assert.match(vultureArgs, /\.\/\.audit\/run-1\/pre-scan\/\*/);
+    assert.doesNotMatch(vultureArgs, /\*\/\.audit\/\*/);
 
     const jscpdArgs = fs.readFileSync(path.join(markerDir, "jscpd.args"), "utf8");
     assert.match(jscpdArgs, /\*\*\/\.venv\/\*\*/);
-    assert.match(jscpdArgs, /\*\*\/target\/\*\*/);
-    assert.match(jscpdArgs, /\*\*\/\.next\/\*\*/);
+    assert.match(jscpdArgs, /\/\.audit\/run-1\/pre-scan\/\*\*/);
+    assert.doesNotMatch(jscpdArgs, /\*\*\/\.audit\/\*\*/);
 
     // opengrep must disable inline nosemgrep suppressions
     const opengrepArgs = fs.readFileSync(path.join(markerDir, "opengrep.args"), "utf8");
     assert.match(opengrepArgs, /--disable-nosem/);
 
-    // gitleaks must use --no-git (non-git fixture), --redact, --ignore-gitleaks-allow, external config with .audit/ allowlist
+    // gitleaks must anchor its allowlist strictly to ^.audit/run-1/pre-scan/
     const gitleaksArgs = fs.readFileSync(path.join(markerDir, "gitleaks.args"), "utf8");
     assert.match(gitleaksArgs, /--no-git/);
     assert.match(gitleaksArgs, /--redact/);
     assert.match(gitleaksArgs, /--ignore-gitleaks-allow/);
-    assert.match(gitleaksArgs, new RegExp(`--config ${escapedOut}/\\.gitleaks\\.toml`));
-    assert.match(gitleaksArgs, new RegExp(`--gitleaks-ignore-path ${escapedOut}/\\.gitleaksignore`));
     const gitleaksCfg = fs.readFileSync(path.join(outDir, ".gitleaks.toml"), "utf8");
-    assert.match(gitleaksCfg, /\\\.audit\//);
+    assert.match(gitleaksCfg, /\^\\\.audit\/run-1\/pre-scan\//);
 
-    // trivy must enable misconfig, exclude downloaded TF modules, skip .audit, and isolate configs
+    // trivy must skip only exact OUT_REL (not blanket .audit)
     const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
     assert.match(trivyArgs, /--scanners vuln,secret,misconfig/);
     assert.match(trivyArgs, /--tf-exclude-downloaded-modules/);
-    assert.match(trivyArgs, /--skip-dirs \.audit/);
+    assert.match(trivyArgs, /--skip-dirs \.audit\/run-1\/pre-scan/);
     assert.match(trivyArgs, /--config \/dev\/null/);
     assert.match(trivyArgs, new RegExp(`--ignorefile ${escapedOut}/\\.trivyignore`));
     assert.match(trivyArgs, new RegExp(`--secret-config ${escapedOut}/\\.trivy-secret\\.yaml`));
     assert.equal(fs.existsSync(path.join(outDir, ".trivy-secret.yaml")), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("prescan skips npm audit when no npm lockfile exists", () => {
+  const { root, repoDir, binDir, markerDir } = makeTestFixture({ withNpmLock: false });
+  try {
+    const outDir = path.join(root, "out-nolock");
+    const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
+    const res = spawnSync("bash", [PRESCAN_SH, repoDir, outDir], { env, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+
+    assert.equal(fs.existsSync(path.join(markerDir, "npm.called")), false);
+    const status = fs.readFileSync(path.join(outDir, "tool-status.tsv"), "utf8");
+    assert.match(status, /^npm-audit\tskipped_no_npm_lockfile\t/m);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
