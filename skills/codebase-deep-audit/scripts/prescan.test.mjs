@@ -36,6 +36,11 @@ function makeTestFixture() {
   createStub(binDir, "vulture", `echo "$*" > "${markerDir}/vulture.args"`);
   createStub(binDir, "jscpd", `echo "$*" > "${markerDir}/jscpd.args"`);
 
+  // Hermetic no-op stubs for all other optional scanners probed by prescan.sh
+  for (const tool of ["opengrep", "semgrep", "gitleaks", "trivy", "zizmor", "npm", "ruff", "cargo-audit", "govulncheck"]) {
+    createStub(binDir, tool, "exit 0");
+  }
+
   return { root, repoDir, binDir, markerDir };
 }
 

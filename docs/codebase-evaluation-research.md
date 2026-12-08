@@ -179,22 +179,30 @@ In a fresh chat session, you can simply tell the agent:
 
 ---
 
-## 6. Ready-to-Use Templates
+## 6. Ready-to-Use Templates & Shipped Skill Reference
 
-### A. Standardized `findings.json` Schema (Linear-Ready)
+> [!NOTE]
+> The templates below were the initial research drafts that seeded the shipped skill in this repository. For live execution, use the authoritative bundled files:
+> - **Skill orchestrator:** [`skills/codebase-deep-audit/SKILL.md`](../skills/codebase-deep-audit/SKILL.md)
+> - **Canonical `findings.json` schema & validator:** [`skills/codebase-deep-audit/references/verifier-and-consolidator.md`](../skills/codebase-deep-audit/references/verifier-and-consolidator.md) and [`skills/codebase-deep-audit/scripts/validate-findings.mjs`](../skills/codebase-deep-audit/scripts/validate-findings.mjs)
+> - **Tracker-agnostic filing adapters:** [`skills/codebase-deep-audit/references/issue-filing-adapters.md`](../skills/codebase-deep-audit/references/issue-filing-adapters.md)
+
+### A. Canonical `findings.json` Schema (Validated by `validate-findings.mjs`)
 
 ```json
 {
   "audit_id": "2026-12-07-full-audit",
   "repo_commit": "<git-sha>",
+  "tools_run": ["opengrep", "gitleaks", "jscpd"],
+  "third_party_skills_used": [],
   "findings": [
     {
       "id": "AUD-001",
       "title": "Missing tenant ownership check on invoice export endpoints",
-      "lens": "security | correctness | data-storage | architecture | ops",
-      "severity": "critical | high | medium | low",
-      "confidence": "proven_by_test | verified | needs_validation",
+      "lens": "security | data-storage | correctness | architecture | truthfulness | retroactive-sweep | ops",
+      "severity": "critical | high | medium | low | none",
       "verdict": "confirmed | needs_validation | rejected",
+      "proof_rung": "proven_by_test | reproduced | verified_by_source | needs_validation | disproved",
       "systemic_cluster": "authz-tenant-isolation",
       "locations": [
         { "file": "src/api/invoices/export.ts", "lines": "42-68", "symbol": "exportInvoiceHandler" }
@@ -204,15 +212,17 @@ In a fresh chat session, you can simply tell the agent:
       "reproduction_or_test_idea": "Call GET /api/invoices/:orgBInvoiceId with User A's token; assert HTTP 403/404 (currently returns 200).",
       "recommended_fix": "Scope query by { id, orgId: session.orgId } and extract a shared requireTenantResource() guard.",
       "verifier_notes": "Checked middleware in src/middleware/auth.ts:12-30; only validates JWT signature, no org-level RLS in DB.",
-      "linear_issue_id": null
+      "unresolved_fact": null,
+      "external_issue_id": null,
+      "external_issue_url": null
     }
   ]
 }
 ```
 
-### B. Master Codebase Audit Prompt Template (Turn into a Custom `SKILL.md`)
+### B. Initial Research Draft: Master Codebase Audit Prompt
 
-You can save this directly as a reusable skill (e.g., `codebase-deep-audit/SKILL.md`) and invoke it on any repository:
+*(Historical research draft — use [`skills/codebase-deep-audit/SKILL.md`](../skills/codebase-deep-audit/SKILL.md) rather than saving this condensed draft as a skill.)*
 
 ```markdown
 ---
