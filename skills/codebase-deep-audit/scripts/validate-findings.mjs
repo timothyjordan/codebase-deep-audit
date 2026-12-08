@@ -60,12 +60,24 @@ export function validateLedger(data) {
 
       if (!Array.isArray(u.paths) || u.paths.length === 0) {
         errors.push(`${p}: 'paths' must be a non-empty array.`);
+      } else {
+        u.paths.forEach((entry, j) => {
+          if (typeof entry !== "string" || entry.trim().length === 0) {
+            errors.push(`${p}.paths[${j}]: must be a non-empty string.`);
+          }
+        });
       }
       if (!VALID_RISK.has(u.risk_tier)) {
         errors.push(`${p}: 'risk_tier' must be one of critical|high|medium|low.`);
       }
       if (!Array.isArray(u.lenses) || u.lenses.length === 0) {
         errors.push(`${p}: 'lenses' must be a non-empty array.`);
+      } else {
+        u.lenses.forEach((lens, j) => {
+          if (typeof lens !== "string" || !VALID_LENSES.has(lens)) {
+            errors.push(`${p}.lenses[${j}]: invalid lens '${lens}'.`);
+          }
+        });
       }
       if (u.status && !VALID_UNIT_STATUS.has(u.status)) {
         errors.push(`${p}: invalid 'status' '${u.status}'.`);

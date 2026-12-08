@@ -145,3 +145,21 @@ test("CLI rejects invalid findings when invoked via a symlinked script path", ()
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("validateLedger rejects unknown lens names and non-string or empty paths", () => {
+  const errors = validateLedger({
+    repo_commit: "abc1234",
+    units: [
+      {
+        id: "unit-bad",
+        paths: ["src/db/**", 123, ""],
+        risk_tier: "high",
+        lenses: ["security", "data_storage"],
+        status: "pending",
+      },
+    ],
+  });
+  assert.ok(errors.some((e) => e.includes("invalid lens 'data_storage'")));
+  assert.ok(errors.some((e) => e.includes("paths[1]: must be a non-empty string")));
+  assert.ok(errors.some((e) => e.includes("paths[2]: must be a non-empty string")));
+});
