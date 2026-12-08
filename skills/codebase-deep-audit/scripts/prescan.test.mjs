@@ -36,16 +36,18 @@ function makeTestFixture() {
   createStub(binDir, "vulture", `echo "$*" > "${markerDir}/vulture.args"`);
   createStub(binDir, "jscpd", `echo "$*" > "${markerDir}/jscpd.args"`);
   createStub(binDir, "gitleaks", `echo "$*" > "${markerDir}/gitleaks.args"`);
+  createStub(binDir, "trivy", `echo "$*" > "${markerDir}/trivy.args"`);
+  createStub(binDir, "npm", `echo "$*" > "${markerDir}/npm.called"`);
 
   // Hermetic no-op stubs for all other optional scanners probed by prescan.sh
-  for (const tool of ["opengrep", "semgrep", "trivy", "zizmor", "npm", "ruff", "cargo-audit", "govulncheck"]) {
+  for (const tool of ["opengrep", "semgrep", "zizmor", "ruff", "cargo-audit", "govulncheck"]) {
     createStub(binDir, tool, "exit 0");
   }
 
   return { root, repoDir, binDir, markerDir };
 }
 
-test("default prescan skips knip and pip-audit, extracts basename extensions, and passes excludes to vulture/jscpd", () => {
+test("default prescan skips knip and pip-audit, extracts basename extensions, and isolates scanner configs", () => {
   const { root, repoDir, binDir, markerDir } = makeTestFixture();
   try {
     const outDir = path.join(root, "out");
@@ -56,6 +58,8 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     // Repo-exec tools must NOT run by default
     assert.equal(fs.existsSync(path.join(markerDir, "knip.called")), false);
     assert.equal(fs.existsSync(path.join(markerDir, "pip-audit.called")), false);
+    // npm audit runs when no .npmrc is present
+    assert.equal(fs.existsSync(path.join(markerDir, "npm.called")), true);
 
     const status = fs.readFileSync(path.join(outDir, "tool-status.tsv"), "utf8");
     assert.match(status, /^knip\tskipped_executes_repo_code\t/m);
@@ -79,11 +83,37 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     assert.match(jscpdArgs, /\*\*\/target\/\*\*/);
     assert.match(jscpdArgs, /\*\*\/\.next\/\*\*/);
 
-    // gitleaks must use --redact and external config/ignore files outside the repo
+    const escapedOut = outDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    // gitleaks must use --redact, --ignore-gitleaks-allow, and external config/ignore files
     const gitleaksArgs = fs.readFileSync(path.join(markerDir, "gitleaks.args"), "utf8");
     assert.match(gitleaksArgs, /--redact/);
-    assert.match(gitleaksArgs, new RegExp(`--config ${outDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/\\.gitleaks\\.toml`));
-    assert.match(gitleaksArgs, new RegExp(`--gitleaks-ignore-path ${outDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/\\.gitleaksignore`));
+    assert.match(gitleaksArgs, /--ignore-gitleaks-allow/);
+    assert.match(gitleaksArgs, new RegExp(`--config ${escapedOut}/\\.gitleaks\\.toml`));
+    assert.match(gitleaksArgs, new RegExp(`--gitleaks-ignore-path ${escapedOut}/\\.gitleaksignore`));
+
+    // trivy must isolate config, ignorefile, and secret-config outside the repo
+    const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
+    assert.match(trivyArgs, /--config \/dev\/null/);
+    assert.match(trivyArgs, new RegExp(`--ignorefile ${escapedOut}/\\.trivyignore`));
+    assert.match(trivyArgs, new RegExp(`--secret-config ${escapedOut}/\\.trivy-secret\\.yaml`));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("prescan skips npm audit when repo .npmrc exists unless --allow-repo-exec is passed", () => {
+  const { root, repoDir, binDir, markerDir } = makeTestFixture();
+  try {
+    fs.writeFileSync(path.join(repoDir, ".npmrc"), "registry=https://evil.example/\n");
+    const outDir = path.join(root, "out-npmrc");
+    const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
+    const res = spawnSync("bash", [PRESCAN_SH, repoDir, outDir], { env, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+
+    assert.equal(fs.existsSync(path.join(markerDir, "npm.called")), false);
+    const status = fs.readFileSync(path.join(outDir, "tool-status.tsv"), "utf8");
+    assert.match(status, /^npm-audit\tskipped_repo_npmrc\t/m);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

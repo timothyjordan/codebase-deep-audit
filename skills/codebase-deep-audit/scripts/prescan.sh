@@ -110,29 +110,40 @@ else
   printf "opengrep/semgrep\tnot_installed\t-\tinstall opengrep or semgrep for SAST\n" >> "$TOOL_STATUS"
 fi
 
-# 2. Secrets: Gitleaks (always --redact and isolated external config so repo allowlists cannot hide secrets)
+# 2. Secrets: Gitleaks (always --redact, --ignore-gitleaks-allow, and isolated external config)
 if command -v gitleaks >/dev/null 2>&1; then
   echo "==> Running gitleaks (redacted, isolated config)..."
   printf '[extend]\nuseDefault = true\n' > "$OUT_DIR/.gitleaks.toml"
   : > "$OUT_DIR/.gitleaksignore"
-  if gitleaks detect --source . --no-banner --redact --config "$OUT_DIR/.gitleaks.toml" --gitleaks-ignore-path "$OUT_DIR/.gitleaksignore" --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
+  if gitleaks detect --source . --no-banner --redact --ignore-gitleaks-allow --config "$OUT_DIR/.gitleaks.toml" --gitleaks-ignore-path "$OUT_DIR/.gitleaksignore" --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
     printf "gitleaks\tran_ok\tgitleaks-report.json\tredacted; isolated default config\n" >> "$TOOL_STATUS"
   else
     rc=$?
     printf "gitleaks\tran_findings_or_rc_%d\tgitleaks-report.json\tredacted; isolated default config; exit code %d (see gitleaks.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
   fi
+  if [ -f ".gitleaksignore" ]; then
+    printf "gitleaks-ignore\trepo_allowlist_present\t.gitleaksignore\treview ignore list in Security lens\n" >> "$TOOL_STATUS"
+  fi
 else
   printf "gitleaks\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
 fi
 
-# 3. SCA / IaC / Containers: Trivy (ignore repo trivy.yaml and pin explicit output path)
+# 3. SCA / IaC / Containers: Trivy (ignore repo trivy.yaml, .trivyignore, and trivy-secret.yaml)
 if command -v trivy >/dev/null 2>&1; then
   echo "==> Running trivy..."
-  if trivy fs --config /dev/null --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
+  : > "$OUT_DIR/.trivyignore"
+  : > "$OUT_DIR/.trivy-secret.yaml"
+  if trivy fs --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
     printf "trivy\tran_ok\ttrivy.json\t\n" >> "$TOOL_STATUS"
   else
     rc=$?
     printf "trivy\tran_findings_or_rc_%d\ttrivy.json\texit code %d (see trivy.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
+  fi
+  if [ -f ".trivyignore" ]; then
+    printf "trivy-ignore\trepo_allowlist_present\t.trivyignore\treview ignore list in Security lens\n" >> "$TOOL_STATUS"
+  fi
+  if [ -f "trivy-secret.yaml" ]; then
+    printf "trivy-secret-config\trepo_allowlist_present\ttrivy-secret.yaml\treview secret rules in Security lens\n" >> "$TOOL_STATUS"
   fi
 else
   printf "trivy\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
@@ -153,7 +164,11 @@ fi
 
 # 6. Ecosystem-specific dependency & dead-code checks
 if [ -f "package.json" ]; then
-  run_tool "npm-audit" "npm" "npm-audit.json" npm audit --json
+  if [ -f ".npmrc" ] && [ "$ALLOW_REPO_EXEC" != "1" ]; then
+    printf "npm-audit\tskipped_repo_npmrc\t-\trepo .npmrc present; pass --allow-repo-exec on trusted repos (or rely on trivy)\n" >> "$TOOL_STATUS"
+  else
+    run_tool "npm-audit" "npm" "npm-audit.json" env npm_config_registry=https://registry.npmjs.org/ npm audit --json
+  fi
   if [ "$ALLOW_REPO_EXEC" = "1" ]; then
     run_tool "knip" "knip" "knip.txt" knip --no-progress
   else
