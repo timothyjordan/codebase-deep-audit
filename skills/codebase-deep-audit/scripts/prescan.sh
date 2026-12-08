@@ -143,7 +143,7 @@ fi
 
 # 5. Copy-Paste / Clone Detection: jscpd (use explicit config outside repo to ignore .jscpd.json)
 if command -v jscpd >/dev/null 2>&1; then
-  printf '{"silent":true,"reporters":["console"]}\n' > "$OUT_DIR/.jscpd-config.json"
+  printf '{"reporters":["console"]}\n' > "$OUT_DIR/.jscpd-config.json"
   run_tool "jscpd" "jscpd" "jscpd.txt" jscpd --config "$OUT_DIR/.jscpd-config.json" --output "$OUT_DIR/jscpd-report" --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.audit/**" .
 else
   printf "jscpd\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
