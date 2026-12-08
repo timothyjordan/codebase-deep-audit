@@ -73,11 +73,11 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     assert.doesNotMatch(exts, /gitignore/i);
     assert.doesNotMatch(exts, /d\/run/i);
 
-    // vulture and jscpd must exclude .venv, venv, target, .next
+    // vulture and jscpd must exclude .venv, venv, target, .next using directory-anchored globs
     const vultureArgs = fs.readFileSync(path.join(markerDir, "vulture.args"), "utf8");
-    assert.match(vultureArgs, /--exclude .*\.venv/);
-    assert.match(vultureArgs, /target/);
-    assert.match(vultureArgs, /\.next/);
+    assert.match(vultureArgs, /--exclude .*\*\/\.venv\/\*/);
+    assert.match(vultureArgs, /\*\/target\/\*/);
+    assert.match(vultureArgs, /\*\/\.next\/\*/);
 
     const jscpdArgs = fs.readFileSync(path.join(markerDir, "jscpd.args"), "utf8");
     assert.match(jscpdArgs, /\*\*\/\.venv\/\*\*/);

@@ -197,7 +197,7 @@ if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ]; then
     printf "pip-audit\tskipped_no_requirements_txt\t-\tpyproject-only repo; never audit host python env (rely on trivy)\n" >> "$TOOL_STATUS"
   fi
   run_tool "ruff" "ruff" "ruff.json" ruff check --isolated --output-format json .
-  run_tool "vulture" "vulture" "vulture.txt" vulture --exclude ".git,.venv,venv,node_modules,dist,build,target,.next,.audit" .
+  run_tool "vulture" "vulture" "vulture.txt" vulture --exclude "*/.git/*,*/.venv/*,*/venv/*,*/node_modules/*,*/dist/*,*/build/*,*/target/*,*/.next/*,*/.audit/*" .
 fi
 
 if [ -f "Cargo.lock" ]; then
