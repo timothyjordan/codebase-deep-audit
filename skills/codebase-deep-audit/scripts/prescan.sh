@@ -110,14 +110,16 @@ else
   printf "opengrep/semgrep\tnot_installed\t-\tinstall opengrep or semgrep for SAST\n" >> "$TOOL_STATUS"
 fi
 
-# 2. Secrets: Gitleaks (always --redact so raw secrets never land on disk or in LLM context)
+# 2. Secrets: Gitleaks (always --redact and isolated external config so repo allowlists cannot hide secrets)
 if command -v gitleaks >/dev/null 2>&1; then
-  echo "==> Running gitleaks (redacted)..."
-  if gitleaks detect --source . --no-banner --redact --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
-    printf "gitleaks\tran_ok\tgitleaks-report.json\tredacted\n" >> "$TOOL_STATUS"
+  echo "==> Running gitleaks (redacted, isolated config)..."
+  printf '[extend]\nuseDefault = true\n' > "$OUT_DIR/.gitleaks.toml"
+  : > "$OUT_DIR/.gitleaksignore"
+  if gitleaks detect --source . --no-banner --redact --config "$OUT_DIR/.gitleaks.toml" --gitleaks-ignore-path "$OUT_DIR/.gitleaksignore" --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
+    printf "gitleaks\tran_ok\tgitleaks-report.json\tredacted; isolated default config\n" >> "$TOOL_STATUS"
   else
     rc=$?
-    printf "gitleaks\tran_findings_or_rc_%d\tgitleaks-report.json\tredacted; exit code %d (see gitleaks.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
+    printf "gitleaks\tran_findings_or_rc_%d\tgitleaks-report.json\tredacted; isolated default config; exit code %d (see gitleaks.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
   fi
 else
   printf "gitleaks\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
@@ -176,6 +178,9 @@ fi
 if [ -f "Cargo.lock" ]; then
   # Invoke cargo-audit directly (never `cargo audit`) so repo .cargo/config.toml aliases cannot shadow it.
   run_tool "cargo-audit" "cargo-audit" "cargo-audit.json" cargo-audit audit --json -f Cargo.lock
+  if [ -f ".cargo/audit.toml" ]; then
+    printf "cargo-audit-config\trepo_allowlist_present\t.cargo/audit.toml\treview ignore list in Security lens\n" >> "$TOOL_STATUS"
+  fi
 elif [ -f "Cargo.toml" ]; then
   printf "cargo-audit\tskipped_no_cargo_lock\t-\tCargo.lock required for static audit without running cargo\n" >> "$TOOL_STATUS"
 fi

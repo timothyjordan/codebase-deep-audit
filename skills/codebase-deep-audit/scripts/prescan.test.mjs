@@ -35,9 +35,10 @@ function makeTestFixture() {
   createStub(binDir, "pip-audit", `echo "$*" > "${markerDir}/pip-audit.called"`);
   createStub(binDir, "vulture", `echo "$*" > "${markerDir}/vulture.args"`);
   createStub(binDir, "jscpd", `echo "$*" > "${markerDir}/jscpd.args"`);
+  createStub(binDir, "gitleaks", `echo "$*" > "${markerDir}/gitleaks.args"`);
 
   // Hermetic no-op stubs for all other optional scanners probed by prescan.sh
-  for (const tool of ["opengrep", "semgrep", "gitleaks", "trivy", "zizmor", "npm", "ruff", "cargo-audit", "govulncheck"]) {
+  for (const tool of ["opengrep", "semgrep", "trivy", "zizmor", "npm", "ruff", "cargo-audit", "govulncheck"]) {
     createStub(binDir, tool, "exit 0");
   }
 
@@ -77,6 +78,12 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     assert.match(jscpdArgs, /\*\*\/\.venv\/\*\*/);
     assert.match(jscpdArgs, /\*\*\/target\/\*\*/);
     assert.match(jscpdArgs, /\*\*\/\.next\/\*\*/);
+
+    // gitleaks must use --redact and external config/ignore files outside the repo
+    const gitleaksArgs = fs.readFileSync(path.join(markerDir, "gitleaks.args"), "utf8");
+    assert.match(gitleaksArgs, /--redact/);
+    assert.match(gitleaksArgs, new RegExp(`--config ${outDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/\\.gitleaks\\.toml`));
+    assert.match(gitleaksArgs, new RegExp(`--gitleaks-ignore-path ${outDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/\\.gitleaksignore`));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
