@@ -147,9 +147,9 @@ if [ -n "$AUDIT_EXCLUDE_REL" ]; then
   SEMGREP_EXCL_FLAGS=(--exclude "$AUDIT_EXCLUDE_REL")
 fi
 if command -v opengrep >/dev/null 2>&1; then
-  run_tool "opengrep" "opengrep" "opengrep.json" opengrep scan --config auto --disable-nosem "${SEMGREP_EXCL_FLAGS[@]}" --json --quiet .
+  run_tool "opengrep" "opengrep" "opengrep.json" opengrep scan --config auto --disable-nosem ${SEMGREP_EXCL_FLAGS[@]+"${SEMGREP_EXCL_FLAGS[@]}"} --json --quiet .
 elif command -v semgrep >/dev/null 2>&1; then
-  run_tool "semgrep" "semgrep" "semgrep.json" semgrep scan --config auto --disable-nosem "${SEMGREP_EXCL_FLAGS[@]}" --json --quiet .
+  run_tool "semgrep" "semgrep" "semgrep.json" semgrep scan --config auto --disable-nosem ${SEMGREP_EXCL_FLAGS[@]+"${SEMGREP_EXCL_FLAGS[@]}"} --json --quiet .
 else
   printf "opengrep/semgrep\tnot_installed\t-\tinstall opengrep or semgrep for SAST\n" >> "$TOOL_STATUS"
 fi
@@ -173,15 +173,19 @@ if command -v gitleaks >/dev/null 2>&1; then
     printf '[extend]\nuseDefault = true\n' > "$OUT_DIR/.gitleaks.toml"
   fi
   : > "$OUT_DIR/.gitleaksignore"
-  echo "==> Running gitleaks (redacted, isolated config, $GITLEAKS_MODE_NOTE)..."
-  if gitleaks detect --source . "${GITLEAKS_MODE_FLAGS[@]}" --no-banner --redact --ignore-gitleaks-allow --config "$OUT_DIR/.gitleaks.toml" --gitleaks-ignore-path "$OUT_DIR/.gitleaksignore" --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
-    printf "gitleaks\tran_ok\tgitleaks-report.json\tredacted; isolated default config (%s)\n" "$GITLEAKS_MODE_NOTE" >> "$TOOL_STATUS"
+  GITLEAKS_CFG_NOTE="isolated default config"
+  if [ -f ".gitleaksignore" ]; then
+    GITLEAKS_CFG_NOTE="default config; repo .gitleaksignore may still apply"
+  fi
+  echo "==> Running gitleaks (redacted, $GITLEAKS_CFG_NOTE, $GITLEAKS_MODE_NOTE)..."
+  if gitleaks detect --source . ${GITLEAKS_MODE_FLAGS[@]+"${GITLEAKS_MODE_FLAGS[@]}"} --no-banner --redact --ignore-gitleaks-allow --config "$OUT_DIR/.gitleaks.toml" --gitleaks-ignore-path "$OUT_DIR/.gitleaksignore" --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
+    printf "gitleaks\tran_ok\tgitleaks-report.json\tredacted; %s (%s)\n" "$GITLEAKS_CFG_NOTE" "$GITLEAKS_MODE_NOTE" >> "$TOOL_STATUS"
   else
     rc=$?
-    printf "gitleaks\tran_findings_or_rc_%d\tgitleaks-report.json\tredacted; isolated default config (%s); exit code %d (see gitleaks.stderr)\n" "$rc" "$GITLEAKS_MODE_NOTE" "$rc" >> "$TOOL_STATUS"
+    printf "gitleaks\tran_findings_or_rc_%d\tgitleaks-report.json\tredacted; %s (%s); exit code %d (see gitleaks.stderr)\n" "$rc" "$GITLEAKS_CFG_NOTE" "$GITLEAKS_MODE_NOTE" "$rc" >> "$TOOL_STATUS"
   fi
   if [ -f ".gitleaksignore" ]; then
-    printf "gitleaks-ignore\trepo_allowlist_present\t.gitleaksignore\treview ignore list in Security lens\n" >> "$TOOL_STATUS"
+    printf "gitleaks-ignore\trepo_allowlist_present\t.gitleaksignore\trepo .gitleaksignore may be applied by gitleaks v8; treat every entry as an active suppression and inspect in Security lens\n" >> "$TOOL_STATUS"
   fi
 else
   printf "gitleaks\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
@@ -198,7 +202,7 @@ if command -v trivy >/dev/null 2>&1; then
   if [ -n "$AUDIT_EXCLUDE_REL" ]; then
     TRIVY_SKIP_FLAGS=(--skip-dirs "$AUDIT_EXCLUDE_REL")
   fi
-  if trivy fs --scanners vuln,secret,misconfig --tf-exclude-downloaded-modules "${TRIVY_SKIP_FLAGS[@]}" --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
+  if trivy fs --scanners vuln,secret,misconfig --tf-exclude-downloaded-modules ${TRIVY_SKIP_FLAGS[@]+"${TRIVY_SKIP_FLAGS[@]}"} --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
     printf "trivy\tran_ok\ttrivy.json\t\n" >> "$TOOL_STATUS"
   else
     rc=$?
