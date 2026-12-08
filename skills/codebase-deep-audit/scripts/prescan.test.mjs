@@ -97,9 +97,10 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     assert.match(jscpdArgs, /\/\.audit\/run-1\/\*\*/);
     assert.doesNotMatch(jscpdArgs, /\*\*\/\.audit\/\*\*/);
 
-    // opengrep must disable inline nosemgrep suppressions
+    // opengrep must disable inline nosemgrep suppressions and exclude current run dir
     const opengrepArgs = fs.readFileSync(path.join(markerDir, "opengrep.args"), "utf8");
     assert.match(opengrepArgs, /--disable-nosem/);
+    assert.match(opengrepArgs, /--exclude \.audit\/run-1(\s|$)/);
 
     // gitleaks must anchor its allowlist strictly to ^.audit/run-1/
     const gitleaksArgs = fs.readFileSync(path.join(markerDir, "gitleaks.args"), "utf8");

@@ -51,16 +51,9 @@ case "$OUT_DIR" in
     AUDIT_EXCLUDE_REL="$OUT_REL"
     if [ "${OUT_REL%/pre-scan}" != "$OUT_REL" ] && [ -n "${OUT_REL%/pre-scan}" ]; then
       _parent="${OUT_REL%/pre-scan}"
-      if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        if [ -z "$(git ls-files -- "$_parent" 2>/dev/null)" ]; then
-          AUDIT_EXCLUDE_REL="$_parent"
-        fi
-      else
-        # Non-git dir: widen to parent only if it contains nothing besides pre-scan and discovered-skills.json
-        _foreign="$(find "./$_parent" -mindepth 1 -maxdepth 1 ! -name 'pre-scan' ! -name 'discovered-skills.json' 2>/dev/null | head -n 1)"
-        if [ -z "$_foreign" ]; then
-          AUDIT_EXCLUDE_REL="$_parent"
-        fi
+      _foreign="$(find "./$_parent" -mindepth 1 -maxdepth 1 ! -name 'pre-scan' ! -name 'discovered-skills.json' 2>/dev/null | head -n 1)"
+      if [ -z "$_foreign" ] && { ! git rev-parse --is-inside-work-tree >/dev/null 2>&1 || [ -z "$(git ls-files -- "$_parent" 2>/dev/null)" ]; }; then
+        AUDIT_EXCLUDE_REL="$_parent"
       fi
     fi
     if [[ "$OUT_REL" == .audit/* || "$OUT_REL" == ".audit" ]] \
@@ -148,11 +141,15 @@ run_tool() {
   fi
 }
 
-# 1. SAST: Opengrep or Semgrep (disable inline nosemgrep suppressions)
+# 1. SAST: Opengrep or Semgrep (disable inline nosemgrep suppressions, skip AUDIT_EXCLUDE_REL)
+SEMGREP_EXCL_FLAGS=()
+if [ -n "$AUDIT_EXCLUDE_REL" ]; then
+  SEMGREP_EXCL_FLAGS=(--exclude "$AUDIT_EXCLUDE_REL")
+fi
 if command -v opengrep >/dev/null 2>&1; then
-  run_tool "opengrep" "opengrep" "opengrep.json" opengrep scan --config auto --disable-nosem --json --quiet .
+  run_tool "opengrep" "opengrep" "opengrep.json" opengrep scan --config auto --disable-nosem "${SEMGREP_EXCL_FLAGS[@]}" --json --quiet .
 elif command -v semgrep >/dev/null 2>&1; then
-  run_tool "semgrep" "semgrep" "semgrep.json" semgrep scan --config auto --disable-nosem --json --quiet .
+  run_tool "semgrep" "semgrep" "semgrep.json" semgrep scan --config auto --disable-nosem "${SEMGREP_EXCL_FLAGS[@]}" --json --quiet .
 else
   printf "opengrep/semgrep\tnot_installed\t-\tinstall opengrep or semgrep for SAST\n" >> "$TOOL_STATUS"
 fi
