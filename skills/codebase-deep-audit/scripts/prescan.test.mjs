@@ -73,8 +73,11 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     assert.doesNotMatch(exts, /gitignore/i);
     assert.doesNotMatch(exts, /d\/run/i);
 
-    // vulture and jscpd must exclude .venv, venv, target, .next using directory-anchored globs
+    const escapedOut = outDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    // vulture and jscpd must exclude .venv, venv, target, .next and isolate repo configs
     const vultureArgs = fs.readFileSync(path.join(markerDir, "vulture.args"), "utf8");
+    assert.match(vultureArgs, new RegExp(`--config ${escapedOut}/\\.vulture-empty\\.toml`));
     assert.match(vultureArgs, /--exclude .*\*\/\.venv\/\*/);
     assert.match(vultureArgs, /\*\/target\/\*/);
     assert.match(vultureArgs, /\*\/\.next\/\*/);
@@ -84,24 +87,24 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     assert.match(jscpdArgs, /\*\*\/target\/\*\*/);
     assert.match(jscpdArgs, /\*\*\/\.next\/\*\*/);
 
-    const escapedOut = outDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
     // opengrep must disable inline nosemgrep suppressions
     const opengrepArgs = fs.readFileSync(path.join(markerDir, "opengrep.args"), "utf8");
     assert.match(opengrepArgs, /--disable-nosem/);
 
-    // gitleaks must use --no-git (non-git fixture), --redact, --ignore-gitleaks-allow, and external config/ignore files
+    // gitleaks must use --no-git (non-git fixture), --redact, --ignore-gitleaks-allow, external config with .audit/ allowlist
     const gitleaksArgs = fs.readFileSync(path.join(markerDir, "gitleaks.args"), "utf8");
     assert.match(gitleaksArgs, /--no-git/);
     assert.match(gitleaksArgs, /--redact/);
     assert.match(gitleaksArgs, /--ignore-gitleaks-allow/);
     assert.match(gitleaksArgs, new RegExp(`--config ${escapedOut}/\\.gitleaks\\.toml`));
     assert.match(gitleaksArgs, new RegExp(`--gitleaks-ignore-path ${escapedOut}/\\.gitleaksignore`));
+    const gitleaksCfg = fs.readFileSync(path.join(outDir, ".gitleaks.toml"), "utf8");
+    assert.match(gitleaksCfg, /\\\.audit\//);
 
-    // trivy must enable misconfig, disable remote TF module download, skip .audit, and isolate configs
+    // trivy must enable misconfig, exclude downloaded TF modules, skip .audit, and isolate configs
     const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
     assert.match(trivyArgs, /--scanners vuln,secret,misconfig/);
-    assert.match(trivyArgs, /--tf-download-modules=false/);
+    assert.match(trivyArgs, /--tf-exclude-downloaded-modules/);
     assert.match(trivyArgs, /--skip-dirs \.audit/);
     assert.match(trivyArgs, /--config \/dev\/null/);
     assert.match(trivyArgs, new RegExp(`--ignorefile ${escapedOut}/\\.trivyignore`));

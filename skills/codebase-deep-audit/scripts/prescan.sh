@@ -36,6 +36,7 @@ mkdir -p -m 700 "$OUT_DIR" || { echo "ERROR: Cannot create output directory $OUT
 OUT_DIR="$(cd "$OUT_DIR" && pwd)" || { echo "ERROR: Cannot resolve $OUT_DIR" >&2; exit 1; }
 
 cd "$REPO_ROOT" || { echo "ERROR: Cannot cd to $REPO_ROOT" >&2; exit 1; }
+REPO_ABS="$(pwd)"
 
 echo "==> Capturing repo metadata & Git forensics..."
 {
@@ -113,9 +114,9 @@ if [ -f ".semgrepignore" ]; then
   printf "semgrep-ignore\trepo_allowlist_present\t.semgrepignore\treview ignore list in Security lens\n" >> "$TOOL_STATUS"
 fi
 
-# 2. Secrets: Gitleaks (always --redact, --ignore-gitleaks-allow, and isolated external config)
+# 2. Secrets: Gitleaks (always --redact, --ignore-gitleaks-allow, isolated external config, skip .audit/)
 if command -v gitleaks >/dev/null 2>&1; then
-  printf '[extend]\nuseDefault = true\n' > "$OUT_DIR/.gitleaks.toml"
+  printf '[extend]\nuseDefault = true\n\n[allowlist]\npaths = [\x27\x27\x27(^|/)\\.audit/\x27\x27\x27]\n' > "$OUT_DIR/.gitleaks.toml"
   : > "$OUT_DIR/.gitleaksignore"
   GITLEAKS_MODE_FLAGS=()
   GITLEAKS_MODE_NOTE="git history"
@@ -137,18 +138,22 @@ else
   printf "gitleaks\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
 fi
 
-# 3. SCA / IaC / Containers: Trivy (vuln+secret+misconfig, offline TF modules, skip .audit, isolated config/ignore)
+# 3. SCA / IaC / Containers: Trivy (vuln+secret+misconfig, skip .audit, isolated config/ignore)
 if command -v trivy >/dev/null 2>&1; then
   echo "==> Running trivy..."
   : > "$OUT_DIR/.trivyignore"
   # Point --secret-config at a nonexistent path inside $OUT_DIR so Trivy uses built-in rules
   # (an empty YAML file causes a decode EOF error) without reading repo trivy-secret.yaml.
   rm -f "$OUT_DIR/.trivy-secret.yaml"
-  if trivy fs --scanners vuln,secret,misconfig --tf-download-modules=false --skip-dirs .audit --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
+  if trivy fs --scanners vuln,secret,misconfig --tf-exclude-downloaded-modules --skip-dirs .audit --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
     printf "trivy\tran_ok\ttrivy.json\t\n" >> "$TOOL_STATUS"
   else
     rc=$?
-    printf "trivy\tran_findings_or_rc_%d\ttrivy.json\texit code %d (see trivy.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
+    if grep -qiE 'unknown flag|flag provided but not defined|decode error' "$OUT_DIR/trivy.stderr" 2>/dev/null; then
+      printf "trivy\terror_rc_%d\t-\tCLI/config error (see trivy.stderr)\n" "$rc" >> "$TOOL_STATUS"
+    else
+      printf "trivy\tran_findings_or_rc_%d\ttrivy.json\texit code %d (see trivy.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
+    fi
   fi
   if [ -f ".trivyignore" ]; then
     printf "trivy-ignore\trepo_allowlist_present\t.trivyignore\treview ignore list in Security lens\n" >> "$TOOL_STATUS"
@@ -170,10 +175,16 @@ if [ -d ".github/workflows" ]; then
   done
 fi
 
-# 5. Copy-Paste / Clone Detection: jscpd (use explicit config outside repo to ignore .jscpd.json)
+# 5. Copy-Paste / Clone Detection: jscpd (run from neutral $OUT_DIR so repo .jscpd.json and package.json are ignored)
 if command -v jscpd >/dev/null 2>&1; then
   printf '{"reporters":["console"]}\n' > "$OUT_DIR/.jscpd-config.json"
-  run_tool "jscpd" "jscpd" "jscpd.txt" jscpd --config "$OUT_DIR/.jscpd-config.json" --output "$OUT_DIR/jscpd-report" --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.audit/**,**/.venv/**,**/venv/**,**/target/**,**/.next/**" .
+  echo "==> Running jscpd..."
+  if (cd "$OUT_DIR" && jscpd --config "$OUT_DIR/.jscpd-config.json" --output "$OUT_DIR/jscpd-report" --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.audit/**,**/.venv/**,**/venv/**,**/target/**,**/.next/**" "$REPO_ABS") > "$OUT_DIR/jscpd.txt" 2> "$OUT_DIR/jscpd.txt.stderr"; then
+    printf "jscpd\tran_ok\tjscpd.txt\t\n" >> "$TOOL_STATUS"
+  else
+    rc=$?
+    printf "jscpd\tran_findings_or_rc_%d\tjscpd.txt\texit code %d (see jscpd.txt.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
+  fi
 else
   printf "jscpd\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
 fi
@@ -203,7 +214,8 @@ if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ]; then
     printf "pip-audit\tskipped_no_requirements_txt\t-\tpyproject-only repo; never audit host python env (rely on trivy)\n" >> "$TOOL_STATUS"
   fi
   run_tool "ruff" "ruff" "ruff.json" ruff check --isolated --output-format json .
-  run_tool "vulture" "vulture" "vulture.txt" vulture --exclude "*/.git/*,*/.venv/*,*/venv/*,*/node_modules/*,*/dist/*,*/build/*,*/target/*,*/.next/*,*/.audit/*" .
+  : > "$OUT_DIR/.vulture-empty.toml"
+  run_tool "vulture" "vulture" "vulture.txt" vulture --config "$OUT_DIR/.vulture-empty.toml" --exclude "*/.git/*,*/.venv/*,*/venv/*,*/node_modules/*,*/dist/*,*/build/*,*/target/*,*/.next/*,*/.audit/*" .
 fi
 
 if [ -f "Cargo.lock" ]; then
