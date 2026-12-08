@@ -39,23 +39,26 @@ cd "$REPO_ROOT" || { echo "ERROR: Cannot cd to $REPO_ROOT" >&2; exit 1; }
 REPO_ABS="$(pwd)"
 
 # Compute AUDIT_EXCLUDE_REL only when OUT_DIR lives inside the audited repo:
-# - If in a git repo where top-level `.audit/` is gitignored and has NO tracked files,
-#   and OUT_REL is under `.audit/`, exclude `.audit` (covering prior additive runs and sibling files).
-# - Otherwise exclude only the current run dir (parent of `pre-scan` if applicable) or exact OUT_REL.
+# - Default to exact OUT_REL.
+# - Widen to parent of `pre-scan` only when that parent has NO tracked git files (or outside git).
+# - Widen to `.audit` only when in a git repo where `.audit/` is gitignored and has NO tracked files.
 OUT_REL=""
 AUDIT_EXCLUDE_REL=""
 case "$OUT_DIR" in
   "$REPO_ABS"/*)
     OUT_REL="${OUT_DIR#"$REPO_ABS"/}"
+    AUDIT_EXCLUDE_REL="$OUT_REL"
     if [ "${OUT_REL%/pre-scan}" != "$OUT_REL" ] && [ -n "${OUT_REL%/pre-scan}" ]; then
-      AUDIT_EXCLUDE_REL="${OUT_REL%/pre-scan}"
-    else
-      AUDIT_EXCLUDE_REL="$OUT_REL"
+      _parent="${OUT_REL%/pre-scan}"
+      if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+        || [ -z "$(git ls-files -- "$_parent" 2>/dev/null)" ]; then
+        AUDIT_EXCLUDE_REL="$_parent"
+      fi
     fi
     if [[ "$OUT_REL" == .audit/* || "$OUT_REL" == ".audit" ]] \
       && git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
       && git check-ignore -q .audit 2>/dev/null \
-      && [ -z "$(git ls-files .audit 2>/dev/null)" ]; then
+      && [ -z "$(git ls-files -- .audit 2>/dev/null)" ]; then
       AUDIT_EXCLUDE_REL=".audit"
     fi
     ;;
@@ -265,7 +268,7 @@ if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ]; then
   : > "$OUT_DIR/.vulture-empty.toml"
   VULTURE_EXCLUDE="*/.git/*,*/.venv/*,*/venv/*,*/node_modules/*,*/dist/*,*/build/*,*/target/*,*/.next/*"
   if [ -n "$AUDIT_EXCLUDE_REL" ]; then
-    VULTURE_EXCLUDE="${VULTURE_EXCLUDE},./${AUDIT_EXCLUDE_REL}/*"
+    VULTURE_EXCLUDE="${VULTURE_EXCLUDE},${REPO_ABS}/${AUDIT_EXCLUDE_REL}/*,${AUDIT_EXCLUDE_REL}/*"
   fi
   run_tool "vulture" "vulture" "vulture.txt" vulture --config "$OUT_DIR/.vulture-empty.toml" --exclude "$VULTURE_EXCLUDE" .
 fi

@@ -89,7 +89,7 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     const vultureArgs = fs.readFileSync(path.join(markerDir, "vulture.args"), "utf8");
     assert.match(vultureArgs, new RegExp(`--config ${escapedOut}/\\.vulture-empty\\.toml`));
     assert.match(vultureArgs, /--exclude .*\*\/\.venv\/\*/);
-    assert.match(vultureArgs, /\.\/\.audit\/run-1\/\*/);
+    assert.match(vultureArgs, /\/\.audit\/run-1\/\*/);
     assert.doesNotMatch(vultureArgs, /\*\/\.audit\/\*/);
 
     const jscpdArgs = fs.readFileSync(path.join(markerDir, "jscpd.args"), "utf8");
@@ -141,6 +141,37 @@ test("git repo with gitignored untracked .audit/ excludes prior runs under .audi
 
     const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
     assert.match(trivyArgs, /--skip-dirs \.audit(\s|$)/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("git repo with tracked files under .audit/ does NOT exclude .audit/ when outDir is .audit/pre-scan", () => {
+  const { root, repoDir, binDir, markerDir } = makeTestFixture();
+  try {
+    spawnSync("git", ["init", "-q"], { cwd: repoDir });
+    spawnSync("git", ["config", "user.email", "test@example.com"], { cwd: repoDir });
+    spawnSync("git", ["config", "user.name", "Test"], { cwd: repoDir });
+    fs.mkdirSync(path.join(repoDir, ".audit"), { recursive: true });
+    fs.writeFileSync(path.join(repoDir, ".audit", "tracked.env"), "SECRET=1\n");
+    spawnSync("git", ["add", "-f", ".audit/tracked.env"], { cwd: repoDir });
+    spawnSync("git", ["commit", "-q", "-m", "track audit file"], { cwd: repoDir });
+
+    const outDir = path.join(repoDir, ".audit", "pre-scan");
+    const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
+    const res = spawnSync("bash", [PRESCAN_SH, repoDir, outDir], { env, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+
+    // Tracked file must remain in file-list.txt and be flagged in tool-status.tsv
+    const fileList = fs.readFileSync(path.join(outDir, "file-list.txt"), "utf8");
+    assert.match(fileList, /\.audit\/tracked\.env/);
+
+    const status = fs.readFileSync(path.join(outDir, "tool-status.tsv"), "utf8");
+    assert.match(status, /^tracked-audit-dir\trepo_allowlist_present\t/m);
+
+    // Trivy must skip only .audit/pre-scan, NOT .audit
+    const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
+    assert.match(trivyArgs, /--skip-dirs \.audit\/pre-scan(\s|$)/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
