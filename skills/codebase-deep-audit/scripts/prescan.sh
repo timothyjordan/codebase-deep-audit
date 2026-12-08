@@ -115,14 +115,20 @@ fi
 
 # 2. Secrets: Gitleaks (always --redact, --ignore-gitleaks-allow, and isolated external config)
 if command -v gitleaks >/dev/null 2>&1; then
-  echo "==> Running gitleaks (redacted, isolated config)..."
   printf '[extend]\nuseDefault = true\n' > "$OUT_DIR/.gitleaks.toml"
   : > "$OUT_DIR/.gitleaksignore"
-  if gitleaks detect --source . --no-banner --redact --ignore-gitleaks-allow --config "$OUT_DIR/.gitleaks.toml" --gitleaks-ignore-path "$OUT_DIR/.gitleaksignore" --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
-    printf "gitleaks\tran_ok\tgitleaks-report.json\tredacted; isolated default config\n" >> "$TOOL_STATUS"
+  GITLEAKS_MODE_FLAGS=()
+  GITLEAKS_MODE_NOTE="git history"
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    GITLEAKS_MODE_FLAGS=(--no-git)
+    GITLEAKS_MODE_NOTE="no-git directory scan"
+  fi
+  echo "==> Running gitleaks (redacted, isolated config, $GITLEAKS_MODE_NOTE)..."
+  if gitleaks detect --source . "${GITLEAKS_MODE_FLAGS[@]}" --no-banner --redact --ignore-gitleaks-allow --config "$OUT_DIR/.gitleaks.toml" --gitleaks-ignore-path "$OUT_DIR/.gitleaksignore" --report-format json --report-path "$OUT_DIR/gitleaks-report.json" > "$OUT_DIR/gitleaks.log" 2> "$OUT_DIR/gitleaks.stderr"; then
+    printf "gitleaks\tran_ok\tgitleaks-report.json\tredacted; isolated default config (%s)\n" "$GITLEAKS_MODE_NOTE" >> "$TOOL_STATUS"
   else
     rc=$?
-    printf "gitleaks\tran_findings_or_rc_%d\tgitleaks-report.json\tredacted; isolated default config; exit code %d (see gitleaks.stderr)\n" "$rc" "$rc" >> "$TOOL_STATUS"
+    printf "gitleaks\tran_findings_or_rc_%d\tgitleaks-report.json\tredacted; isolated default config (%s); exit code %d (see gitleaks.stderr)\n" "$rc" "$GITLEAKS_MODE_NOTE" "$rc" >> "$TOOL_STATUS"
   fi
   if [ -f ".gitleaksignore" ]; then
     printf "gitleaks-ignore\trepo_allowlist_present\t.gitleaksignore\treview ignore list in Security lens\n" >> "$TOOL_STATUS"
@@ -131,14 +137,14 @@ else
   printf "gitleaks\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
 fi
 
-# 3. SCA / IaC / Containers: Trivy (ignore repo trivy.yaml, .trivyignore, and trivy-secret.yaml)
+# 3. SCA / IaC / Containers: Trivy (vuln+secret+misconfig, offline TF modules, skip .audit, isolated config/ignore)
 if command -v trivy >/dev/null 2>&1; then
   echo "==> Running trivy..."
   : > "$OUT_DIR/.trivyignore"
   # Point --secret-config at a nonexistent path inside $OUT_DIR so Trivy uses built-in rules
   # (an empty YAML file causes a decode EOF error) without reading repo trivy-secret.yaml.
   rm -f "$OUT_DIR/.trivy-secret.yaml"
-  if trivy fs --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
+  if trivy fs --scanners vuln,secret,misconfig --tf-download-modules=false --skip-dirs .audit --config /dev/null --ignorefile "$OUT_DIR/.trivyignore" --secret-config "$OUT_DIR/.trivy-secret.yaml" --format json --output "$OUT_DIR/trivy.json" --quiet . > "$OUT_DIR/trivy.log" 2> "$OUT_DIR/trivy.stderr"; then
     printf "trivy\tran_ok\ttrivy.json\t\n" >> "$TOOL_STATUS"
   else
     rc=$?

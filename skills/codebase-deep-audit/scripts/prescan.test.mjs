@@ -90,15 +90,19 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     const opengrepArgs = fs.readFileSync(path.join(markerDir, "opengrep.args"), "utf8");
     assert.match(opengrepArgs, /--disable-nosem/);
 
-    // gitleaks must use --redact, --ignore-gitleaks-allow, and external config/ignore files
+    // gitleaks must use --no-git (non-git fixture), --redact, --ignore-gitleaks-allow, and external config/ignore files
     const gitleaksArgs = fs.readFileSync(path.join(markerDir, "gitleaks.args"), "utf8");
+    assert.match(gitleaksArgs, /--no-git/);
     assert.match(gitleaksArgs, /--redact/);
     assert.match(gitleaksArgs, /--ignore-gitleaks-allow/);
     assert.match(gitleaksArgs, new RegExp(`--config ${escapedOut}/\\.gitleaks\\.toml`));
     assert.match(gitleaksArgs, new RegExp(`--gitleaks-ignore-path ${escapedOut}/\\.gitleaksignore`));
 
-    // trivy must isolate config, ignorefile, and secret-config (nonexistent path to avoid empty-YAML EOF)
+    // trivy must enable misconfig, disable remote TF module download, skip .audit, and isolate configs
     const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
+    assert.match(trivyArgs, /--scanners vuln,secret,misconfig/);
+    assert.match(trivyArgs, /--tf-download-modules=false/);
+    assert.match(trivyArgs, /--skip-dirs \.audit/);
     assert.match(trivyArgs, /--config \/dev\/null/);
     assert.match(trivyArgs, new RegExp(`--ignorefile ${escapedOut}/\\.trivyignore`));
     assert.match(trivyArgs, new RegExp(`--secret-config ${escapedOut}/\\.trivy-secret\\.yaml`));
