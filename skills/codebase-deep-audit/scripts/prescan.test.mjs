@@ -85,39 +85,62 @@ test("default prescan skips knip and pip-audit, extracts basename extensions, an
     assert.match(ruffArgs, /--isolated/);
     assert.match(ruffArgs, /--no-cache/);
 
-    // vulture and jscpd must exclude .venv, target, .next and only exact OUT_REL (not blanket */.audit/*)
+    // vulture and jscpd must exclude .venv, target, .next and current run dir (.audit/run-1, not blanket */.audit/*)
     const vultureArgs = fs.readFileSync(path.join(markerDir, "vulture.args"), "utf8");
     assert.match(vultureArgs, new RegExp(`--config ${escapedOut}/\\.vulture-empty\\.toml`));
     assert.match(vultureArgs, /--exclude .*\*\/\.venv\/\*/);
-    assert.match(vultureArgs, /\.\/\.audit\/run-1\/pre-scan\/\*/);
+    assert.match(vultureArgs, /\.\/\.audit\/run-1\/\*/);
     assert.doesNotMatch(vultureArgs, /\*\/\.audit\/\*/);
 
     const jscpdArgs = fs.readFileSync(path.join(markerDir, "jscpd.args"), "utf8");
     assert.match(jscpdArgs, /\*\*\/\.venv\/\*\*/);
-    assert.match(jscpdArgs, /\/\.audit\/run-1\/pre-scan\/\*\*/);
+    assert.match(jscpdArgs, /\/\.audit\/run-1\/\*\*/);
     assert.doesNotMatch(jscpdArgs, /\*\*\/\.audit\/\*\*/);
 
     // opengrep must disable inline nosemgrep suppressions
     const opengrepArgs = fs.readFileSync(path.join(markerDir, "opengrep.args"), "utf8");
     assert.match(opengrepArgs, /--disable-nosem/);
 
-    // gitleaks must anchor its allowlist strictly to ^.audit/run-1/pre-scan/
+    // gitleaks must anchor its allowlist strictly to ^.audit/run-1/
     const gitleaksArgs = fs.readFileSync(path.join(markerDir, "gitleaks.args"), "utf8");
     assert.match(gitleaksArgs, /--no-git/);
     assert.match(gitleaksArgs, /--redact/);
     assert.match(gitleaksArgs, /--ignore-gitleaks-allow/);
     const gitleaksCfg = fs.readFileSync(path.join(outDir, ".gitleaks.toml"), "utf8");
-    assert.match(gitleaksCfg, /\^\\\.audit\/run-1\/pre-scan\//);
+    assert.match(gitleaksCfg, /\^\\\.audit\/run-1\//);
 
-    // trivy must skip only exact OUT_REL (not blanket .audit)
+    // trivy must skip current run dir (.audit/run-1, not blanket .audit)
     const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
     assert.match(trivyArgs, /--scanners vuln,secret,misconfig/);
     assert.match(trivyArgs, /--tf-exclude-downloaded-modules/);
-    assert.match(trivyArgs, /--skip-dirs \.audit\/run-1\/pre-scan/);
+    assert.match(trivyArgs, /--skip-dirs \.audit\/run-1/);
     assert.match(trivyArgs, /--config \/dev\/null/);
     assert.match(trivyArgs, new RegExp(`--ignorefile ${escapedOut}/\\.trivyignore`));
     assert.match(trivyArgs, new RegExp(`--secret-config ${escapedOut}/\\.trivy-secret\\.yaml`));
     assert.equal(fs.existsSync(path.join(outDir, ".trivy-secret.yaml")), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("git repo with gitignored untracked .audit/ excludes prior runs under .audit/", () => {
+  const { root, repoDir, binDir, markerDir } = makeTestFixture();
+  try {
+    spawnSync("git", ["init", "-q"], { cwd: repoDir });
+    // Create a prior run artifact under .audit/run-0/
+    fs.mkdirSync(path.join(repoDir, ".audit", "run-0"), { recursive: true });
+    fs.writeFileSync(path.join(repoDir, ".audit", "run-0", "AUDIT-REPORT.md"), "# old run\n");
+
+    const outDir = path.join(repoDir, ".audit", "run-1", "pre-scan");
+    const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
+    const res = spawnSync("bash", [PRESCAN_SH, repoDir, outDir], { env, encoding: "utf8" });
+    assert.equal(res.status, 0, res.stderr);
+
+    const fileList = fs.readFileSync(path.join(outDir, "file-list.txt"), "utf8");
+    assert.doesNotMatch(fileList, /\.audit\/run-0/);
+
+    const trivyArgs = fs.readFileSync(path.join(markerDir, "trivy.args"), "utf8");
+    assert.match(trivyArgs, /--skip-dirs \.audit(\s|$)/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
