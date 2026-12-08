@@ -74,7 +74,7 @@ find . -maxdepth 5 \
   -not -path '*/.audit/*' \
   -type f 2>/dev/null > "$OUT_DIR/file-list.txt" || true
 
-awk -F. 'NF>1 {print tolower($NF)}' "$OUT_DIR/file-list.txt" \
+awk -F/ '{n=$NF; if (n ~ /[^.]\.[^.\/]+$/) {sub(/.*\./, "", n); print tolower(n)}}' "$OUT_DIR/file-list.txt" \
   | sort | uniq -c | sort -rn | head -n 30 \
   > "$OUT_DIR/extension-counts.txt" || true
 
@@ -144,7 +144,7 @@ fi
 # 5. Copy-Paste / Clone Detection: jscpd (use explicit config outside repo to ignore .jscpd.json)
 if command -v jscpd >/dev/null 2>&1; then
   printf '{"reporters":["console"]}\n' > "$OUT_DIR/.jscpd-config.json"
-  run_tool "jscpd" "jscpd" "jscpd.txt" jscpd --config "$OUT_DIR/.jscpd-config.json" --output "$OUT_DIR/jscpd-report" --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.audit/**" .
+  run_tool "jscpd" "jscpd" "jscpd.txt" jscpd --config "$OUT_DIR/.jscpd-config.json" --output "$OUT_DIR/jscpd-report" --ignore "**/node_modules/**,**/dist/**,**/build/**,**/.git/**,**/.audit/**,**/.venv/**,**/venv/**,**/target/**,**/.next/**" .
 else
   printf "jscpd\tnot_installed\t-\toptional\n" >> "$TOOL_STATUS"
 fi
@@ -170,7 +170,7 @@ if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ]; then
     printf "pip-audit\tskipped_no_requirements_txt\t-\tpyproject-only repo; never audit host python env (rely on trivy)\n" >> "$TOOL_STATUS"
   fi
   run_tool "ruff" "ruff" "ruff.json" ruff check --isolated --output-format json .
-  run_tool "vulture" "vulture" "vulture.txt" vulture .
+  run_tool "vulture" "vulture" "vulture.txt" vulture --exclude ".git,.venv,venv,node_modules,dist,build,target,.next,.audit" .
 fi
 
 if [ -f "Cargo.lock" ]; then
