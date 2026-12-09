@@ -144,7 +144,10 @@ Read `<skill-dir>/references/verifier-and-consolidator.md`.
    - **Audit Metadata & Coverage:** Commit SHA, modules covered, deterministic tools run (from `pre-scan/tool-status.tsv`), third-party skills used.
    - **Health Scorecard (0–10 per dimension)** backed by measured evidence.
    - **Proposed Issue Backlog (Grouped by Theme/Epic):** Summary table of all `confirmed` findings sorted by Severity (`critical` -> `high` -> `medium` -> `low`), showing ID, Title, Lens, Proof Rung, Affected File Count, and Systemic Cluster.
-   - **Detailed Confirmed Findings:** Self-contained writeups (evidence, failure scenario, reproduction/test idea, minimal recommended fix).
+   - **Detailed Confirmed Findings:** Self-contained writeups. For each confirmed finding, lead with:
+     - **Plain-Language Summary:** Explain the problem and recommended fix in simple, plain language in fewer than 5 sentences.
+     - **Risks & User-Facing Changes:** Note any risks or user-facing changes from applying or merging the fix (or state explicitly if none are expected).
+     - **Technical Details:** Affected `file:line` locations, evidence, failure scenario, reproduction/test idea, and minimal recommended fix.
    - **Needs Validation (Separate Section):** Unresolved leads with the exact question needed to confirm or dismiss them.
    - **Rejected Candidates Summary:** Count + brief note (proving false-positive filtering occurred).
 
