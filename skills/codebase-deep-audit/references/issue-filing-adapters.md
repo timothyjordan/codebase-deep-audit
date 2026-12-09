@@ -8,7 +8,7 @@ Only execute an adapter **after** the Stage 5 Human Review Gate, when the user h
 > **Never** assemble generated issue titles or bodies inside shell commands—neither inside double-quoted arguments (`--body "..."`) nor inside shell heredocs (`cat <<'EOF'`). Issue bodies quote code from the audited repository (shell scripts, Dockerfiles, CI YAML), which may contain backticks, `$(...)`, or a literal `EOF` line that terminates a heredoc early and executes subsequent lines as shell commands. Always render issue bodies using `<skill-dir>/scripts/render-issue-body.mjs` directly from `findings.json` and pass them via an MCP tool, `--body-file`, or `execFileSync` (`shell: false`).
 
 ## Single Source of Truth: `<skill-dir>/scripts/render-issue-body.mjs`
-All adapters use the bundled renderer `<skill-dir>/scripts/render-issue-body.mjs` so Linear, GitHub Issues, Jira, and local exports always emit the exact same self-contained Markdown body (Summary with `proof_rung`/`repo_commit`/`systemic_cluster`, Affected Locations, Evidence & Impact, Verification / Reproduction Test, Recommended Minimal Fix, and Verifier Notes):
+All adapters use the bundled renderer `<skill-dir>/scripts/render-issue-body.mjs` so Linear, GitHub Issues, Jira, and local exports always emit the exact same self-contained Markdown body (Summary with `proof_rung`/`repo_commit`/`systemic_cluster`, optional Plain-Language Summary with Risks & User-Facing Changes when either field is present in `findings.json`, Affected Locations, Evidence & Impact, Verification / Reproduction Test, Recommended Minimal Fix, and Verifier Notes):
 
 ```bash
 # Render one finding to stdout or an owner-only (0600) file:

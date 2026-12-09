@@ -45,6 +45,8 @@ For each candidate in the assigned batch:
          "locations": [{ "file": "src/...", "lines": "42-68", "symbol": "fnName" }],
          "evidence": "...",
          "impact": "...",
+         "plain_language_summary": "Simple plain-language explanation of the problem and recommended fix (< 5 sentences).",
+         "fix_risks_and_user_impact": "Note of any risks or user-facing changes from applying/merging the fix (or 'None expected' if purely internal).",
          "reproduction_or_test_idea": "...",
          "recommended_fix": "...",
          "verifier_notes": "...",
@@ -56,3 +58,8 @@ For each candidate in the assigned batch:
    }
    ```
 4. **Validate** with `node <skill-dir>/scripts/validate-findings.mjs findings <audit-dir>/findings.json` before generating `AUDIT-REPORT.md`.
+5. **Generate `AUDIT-REPORT.md`:**
+   For each `confirmed` finding in the Detailed Confirmed Findings section, lead with:
+   - **Plain-Language Summary:** Explain the problem and recommended fix in simple, plain language in fewer than 5 sentences.
+   - **Risks & User-Facing Changes:** Add a note of any risks or user-facing changes from applying or merging the fix (explicitly stating if none are expected).
+   Then follow with the full technical writeup (affected `file:line` locations, evidence, failure scenario, reproduction/test idea, and minimal recommended fix).

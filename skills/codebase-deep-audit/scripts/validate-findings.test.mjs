@@ -163,3 +163,17 @@ test("validateLedger rejects unknown lens names and non-string or empty paths", 
   assert.ok(errors.some((e) => e.includes("paths[1]: must be a non-empty string")));
   assert.ok(errors.some((e) => e.includes("paths[2]: must be a non-empty string")));
 });
+
+test("validateFindings accepts valid plain_language_summary and fix_risks_and_user_impact and rejects empty or non-string values", () => {
+  const valid = baseConfirmedFinding();
+  valid.plain_language_summary = "Users can access invoices from other orgs. Filtering by orgId fixes it.";
+  valid.fix_risks_and_user_impact = "None expected for valid same-org users.";
+  assert.deepEqual(validateFindings({ repo_commit: "abc1234", findings: [valid] }), []);
+
+  const invalid = baseConfirmedFinding();
+  invalid.plain_language_summary = "   ";
+  invalid.fix_risks_and_user_impact = ["not a string"];
+  const errors = validateFindings({ repo_commit: "abc1234", findings: [invalid] });
+  assert.ok(errors.some((e) => e.includes("'plain_language_summary' must be a non-empty string")));
+  assert.ok(errors.some((e) => e.includes("'fix_risks_and_user_impact' must be a non-empty string")));
+});

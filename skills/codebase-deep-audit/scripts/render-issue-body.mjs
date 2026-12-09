@@ -25,11 +25,24 @@ export function renderIssueBody(doc, f) {
           .join("\n")
       : "- (no file locations recorded)";
 
-  return [
+  const sections = [
     "## Summary",
     `- **Audit ID:** \`${f.id}\` | **Severity:** \`${f.severity}\` | **Lens:** \`${f.lens}\` | **Proof:** \`${f.proof_rung}\``,
     `- **Repo Commit:** \`${doc.repo_commit}\` | **Cluster:** \`${f.systemic_cluster || "none"}\``,
     "",
+  ];
+
+  if (f.plain_language_summary || f.fix_risks_and_user_impact) {
+    sections.push("## Plain-Language Summary");
+    if (f.plain_language_summary) {
+      sections.push(f.plain_language_summary, "");
+    }
+    if (f.fix_risks_and_user_impact) {
+      sections.push(`**Risks & User-Facing Changes:** ${f.fix_risks_and_user_impact}`, "");
+    }
+  }
+
+  sections.push(
     "## Affected Locations",
     locs,
     "",
@@ -47,7 +60,9 @@ export function renderIssueBody(doc, f) {
     "## Verifier Notes",
     f.verifier_notes || "(none)",
     "",
-  ].join("\n");
+  );
+
+  return sections.join("\n");
 }
 
 let isMain = false;

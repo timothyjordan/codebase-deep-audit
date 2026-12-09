@@ -89,7 +89,7 @@ Requirements:
 1. Run Stage 0 deterministic pre-scans and Git hotspot analysis first, and use any installed third-party audit skills where appropriate.
 2. Build the architecture map and coverage ledger (Stage 1), then fan out parallel specialist subagents across all lenses (Security, Data Storage & Schema, Correctness, Architecture & Duplication, Spec Truthfulness, and Retroactive Sweep).
 3. Run fresh-context adversarial verification ("Refute-or-Promote") on every candidate finding so false positives are rejected.
-4. Deduplicate and cluster systemic issues, validate `findings.json`, and produce `AUDIT-REPORT.md`.
+4. Deduplicate and cluster systemic issues, validate `findings.json`, and produce `AUDIT-REPORT.md`. For each confirmed finding, explain the problem and recommended fix in simple plain language in fewer than 5 sentences, and add a note of any risks or user-facing changes from applying/merging the fix.
 5. STOP at Stage 5: present the consolidated report and ask me which findings to approve and where to file them (do not file issues or modify application code yet).
 ```
 
@@ -108,7 +108,7 @@ Structure the team around the skill's stages:
   4. Architecture, Copy-Paste Drift & Dead Code
   5. Spec Truthfulness & Retroactive Pattern Sweep (seeded with: <paste 2–3 recent PR review bugs, or remove if none>)
 - Fresh Adversarial Verifier worker(s): separate from all hunters; must attempt to disprove every candidate finding and verify `file:line` evidence.
-- Consolidator: deduplicates, clusters systemic patterns, validates `findings.json` with `validate-findings.mjs`, and writes `AUDIT-REPORT.md`.
+- Consolidator: deduplicates, clusters systemic patterns, validates `findings.json` with `validate-findings.mjs`, and writes `AUDIT-REPORT.md` (for each confirmed finding, explain the problem and recommended fix in simple plain language in fewer than 5 sentences, plus a note of any risks or user-facing changes from applying/merging the fix).
 
 Stop at Stage 5 and wait for my review before filing any issues to an external tracker. Never modify tracked source files.
 ```
@@ -124,7 +124,7 @@ For each issue, one at a time:
 2. Verify the issue in the current codebase and write a failing test that reproduces it first (whenever testable).
 3. Implement the minimal, clean fix without unrelated refactors.
 4. Run the test suite and linters to confirm the new test passes and nothing regressed.
-5. Commit on a dedicated branch (or open a PR referencing the Linear ID), comment the summary/PR link on the Linear issue, and move it to `In Review`.
+5. Commit on a dedicated branch (or open a PR referencing the Linear ID), include the plain-language explanation of the problem and fix (<5 sentences) plus any risks or user-facing changes from merging in the PR description, comment the summary/PR link on the Linear issue, and move it to `In Review`.
 
 Stop and ask me before making any destructive schema migration or breaking API change.
 ```

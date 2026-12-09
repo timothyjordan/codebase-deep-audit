@@ -143,6 +143,20 @@ export function validateFindings(data) {
       if (!f.verifier_notes) {
         errors.push(`${p}: confirmed finding must include 'verifier_notes' from adversarial review.`);
       }
+      if (
+        f.plain_language_summary !== undefined &&
+        f.plain_language_summary !== null &&
+        (typeof f.plain_language_summary !== "string" || f.plain_language_summary.trim().length === 0)
+      ) {
+        errors.push(`${p}: 'plain_language_summary' must be a non-empty string when provided.`);
+      }
+      if (
+        f.fix_risks_and_user_impact !== undefined &&
+        f.fix_risks_and_user_impact !== null &&
+        (typeof f.fix_risks_and_user_impact !== "string" || f.fix_risks_and_user_impact.trim().length === 0)
+      ) {
+        errors.push(`${p}: 'fix_risks_and_user_impact' must be a non-empty string when provided.`);
+      }
     }
 
     if (f.verdict === "needs_validation") {

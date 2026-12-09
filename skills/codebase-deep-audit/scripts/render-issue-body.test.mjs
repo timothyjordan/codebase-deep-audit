@@ -39,6 +39,19 @@ test("renderIssueBody includes all required sections and preserves special shell
   assert.match(body, /Request org B invoice with org A token/);
   assert.ok(body.includes("$(curl evil)"));
   assert.ok(body.includes("\nEOF\n"));
+  assert.doesNotMatch(body, /## Plain-Language Summary/);
+});
+
+test("renderIssueBody renders plain_language_summary and fix_risks_and_user_impact when present", () => {
+  const doc = sampleDoc();
+  doc.findings[0].plain_language_summary =
+    "Users in one organization can read another organization's invoices by guessing an invoice ID. Scoping the database lookup by the logged-in user's organization ID closes the leak.";
+  doc.findings[0].fix_risks_and_user_impact =
+    "Low risk; legitimate requests are unaffected, while cross-org invoice links will now return 403/404.";
+  const body = renderIssueBody(doc, doc.findings[0]);
+  assert.match(body, /## Plain-Language Summary/);
+  assert.match(body, /Users in one organization can read another organization's invoices/);
+  assert.match(body, /\*\*Risks & User-Facing Changes:\*\* Low risk; legitimate requests are unaffected/);
 });
 
 test("CLI writes owner-only output file via symlinked script path", () => {
