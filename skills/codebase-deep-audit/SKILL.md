@@ -161,7 +161,7 @@ Read `<skill-dir>/references/verifier-and-consolidator.md`.
 
 ## Stage 5: Human Review Gate & Tracker-Agnostic Filing *(Default Read-Only Mode)*
 
-> **If running in explicit `almost-yolo` mode:** Skip this stop gate and proceed directly to **Stage 6** in `<skill-dir>/references/almost-yolo.md` (do not create external tracker issues unless the repository's own workflow rules require a linked issue before opening a PR).
+> **If running in explicit `almost-yolo` mode:** Skip this stop gate and proceed directly to **Stage 6** (Sections 6.1–6.7) in `<skill-dir>/references/almost-yolo.md` (do not create external tracker issues unless the repository's own workflow rules require a linked issue before opening a PR).
 
 **STOP after presenting `AUDIT-REPORT.md`.** Do **not** create external tickets automatically.
 
