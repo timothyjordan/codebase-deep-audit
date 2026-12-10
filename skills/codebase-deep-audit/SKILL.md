@@ -1,17 +1,22 @@
 ---
 name: codebase-deep-audit
-description: Orchestrate a multi-stage, multi-agent deep audit of an existing codebase across security, data storage, correctness, architecture, and spec truthfulness. Combines deterministic CLI pre-scans, installed third-party audit skills, coverage-led parallel hunting, fresh adversarial verification, and a human review gate before optionally filing clustered issues to any tracker (Linear, GitHub Issues, Jira, or export).
+description: Orchestrate a multi-stage, multi-agent deep audit of an existing codebase across security, data storage, correctness, architecture, and spec truthfulness. Combines deterministic CLI pre-scans, installed third-party audit skills, coverage-led parallel hunting, fresh adversarial verification, and a human review gate before optionally filing clustered issues to any tracker—or autonomous audit-to-green-PRs remediation when explicitly invoked with 'almost-yolo' (/codebase-deep-audit almost-yolo).
 ---
 
 # Codebase Deep Audit (Multi-Stage, Multi-Agent Orchestrator)
 
-Run a **read-only, evidence-backed, holistic audit** of an existing repository—ideal for codebases with unreviewed PR history, agentic/AI-generated code, or accumulated design and data-storage debt.
+Run an **evidence-backed, holistic audit** of an existing repository—ideal for codebases with unreviewed PR history, agentic/AI-generated code, or accumulated design and data-storage debt.
+
+## Execution Modes
+
+- **Default (`standard` or `deep` — read-only):** Run Stages 0–4 read-only and **STOP at Stage 5** (Human Review Gate) before editing code or filing issues.
+- **`almost-yolo` (autonomous audit -> priority fixes -> green PRs):** Triggered **only** when the user explicitly passes `almost-yolo` (e.g., `/codebase-deep-audit almost-yolo`, `$codebase-deep-audit almost-yolo`, or asks for `almost-yolo` mode). Read `<skill-dir>/references/almost-yolo.md` **immediately** before Stage 0, run Stages 0–4 read-only without interactive scoping prompts, then skip the Stage 5 stop gate and execute `<skill-dir>/references/almost-yolo.md` (harness-smart multi-agent & persistent loop to fix confirmed issues in priority order, obey repo workflow rules, open PRs and address reviews until green, never merge, and deliver a plain-language <5-sentence PR summary plus merge risks/user-facing changes).
 
 > **Core Invariants**
-> 1. **Read-only by default:** Never modify tracked repository source files during the audit. Write all working state and reports to the audit output directory (default: `<repo>/.audit/<YYYY-MM-DD>-run-<N>/` if `.audit/` is gitignored, otherwise a per-user directory such as `${XDG_CACHE_HOME:-$HOME/.cache}/codebase-deep-audit/<repo-name>/<YYYY-MM-DD>-run-<N>/`, `mktemp -d`, or your session scratch directory—never a predictable shared `/tmp/<fixed-name>` path).
+> 1. **Read-only by default (Stages 0–4):** Never modify tracked repository source files during Stages 0–4. Only enter code remediation/PR creation if the user explicitly invoked `almost-yolo` mode. Write all working state and reports to the audit output directory (default: `<repo>/.audit/<YYYY-MM-DD>-run-<N>/` if `.audit/` is gitignored, otherwise a per-user directory such as `${XDG_CACHE_HOME:-$HOME/.cache}/codebase-deep-audit/<repo-name>/<YYYY-MM-DD>-run-<N>/`, `mktemp -d`, or your session scratch directory—never a predictable shared `/tmp/<fixed-name>` path).
 > 2. **Deterministic tools before LLMs:** Run fast static scanners and Git forensics first so agent reasoning focuses on semantic flaws, business logic, data integrity, and architecture.
 > 3. **Adversarial separation:** The agent that proposes a finding **must never** be the agent that confirms it.
-> 4. **Tracker-agnostic human gate:** Never auto-file issues into Linear, GitHub, or Jira without first presenting the consolidated report and asking the user which findings to file and where.
+> 4. **Human gate by default:** In default mode, never auto-file issues into Linear, GitHub, or Jira without first presenting the consolidated report and asking the user which findings to file and where. In explicit `almost-yolo` mode, never merge PRs and never violate repository workflow rules.
 
 ---
 
@@ -25,10 +30,11 @@ Resolve all bundled script and reference paths relative to `<skill-dir>` (the di
 - `<skill-dir>/references/lens-prompts.md` — Specialist prompts for all 6 audit lenses (Security, Data Storage & Schema, Correctness & Reliability, Architecture & Code Health, Spec Truthfulness, Retroactive Pattern Sweep).
 - `<skill-dir>/references/verifier-and-consolidator.md` — Prompts for the Fresh Adversarial Verifier ("Refute-or-Promote") and Consolidator.
 - `<skill-dir>/references/issue-filing-adapters.md` — Tracker-agnostic filing recipes (Linear, GitHub Issues, Jira, Markdown/JSON/CSV export).
+- `<skill-dir>/references/almost-yolo.md` — Autonomous audit-to-green-PRs runbook (`almost-yolo` mode), including cross-harness `/teamwork /goal` orchestration equivalents, repo workflow compliance, review/CI green loop, safety boundaries, and final plain-language PR briefing contract.
 
 **Per-harness equivalents for orchestration steps:**
 - *List installed skills:* Antigravity `list_skills`; Claude Code / Codex / Cursor inspect installed skill directories or available slash commands.
-- *Spawn isolated parallel subagents:* Antigravity `invoke_subagent` (read-only `research` for code hunters, `self` when running external scanner skills); Claude Code `Agent` tool (`Explore` or isolated subagents); Codex/Cursor parallel subagents or sequential clean-context passes if parallel subagents are unavailable.
+- *Spawn isolated parallel subagents:* Antigravity `invoke_subagent` (read-only `research` for code hunters, `self` when running external scanner skills or isolated fixers); Claude Code `Agent` tool (`Explore` for hunters, `isolation: "worktree"` for fixers, or Agent Teams); Codex/Cursor parallel subagents with `git worktree` isolation, or sequential clean-context passes if parallel subagents are unavailable.
 
 ---
 
@@ -46,7 +52,7 @@ Resolve all bundled script and reference paths relative to `<skill-dir>` (the di
    - **Target scope:** Whole repository vs. specific directories/services.
    - **Retroactive seeds (optional):** Any 2–5 bugs recently caught in PR reviews that should trigger a repo-wide *Retroactive Pattern Sweep*.
    - **Execution depth:** `standard` (all 5 core lenses + adversarial verifier) vs. `deep` (adds Git differential review of high-risk historical commits + empirical reproducer checks).
-   If the user said "run a full audit" without constraints, default to **whole repo, `standard` depth** and proceed without blocking.
+   If the user said "run a full audit" without constraints—or explicitly invoked `almost-yolo` mode—default to **whole repo, `standard` depth** (or `deep` if requested) and proceed immediately without blocking.
 
 3. **Run deterministic pre-scan & Git forensics:**
    Execute `bash <skill-dir>/scripts/prescan.sh <repo-root> <audit-dir>/pre-scan` (or `bash <skill-dir>/scripts/prescan.sh --allow-repo-exec <repo-root> <audit-dir>/pre-scan` **only** on trusted repos or inside an isolated sandbox to enable tools like `knip` and `pip-audit -r requirements.txt` that can execute repository code/config).
@@ -153,7 +159,9 @@ Read `<skill-dir>/references/verifier-and-consolidator.md`.
 
 ---
 
-## Stage 5: Human Review Gate & Tracker-Agnostic Filing
+## Stage 5: Human Review Gate & Tracker-Agnostic Filing *(Default Read-Only Mode)*
+
+> **If running in explicit `almost-yolo` mode:** Skip this stop gate and proceed directly to **Stage 6** in `<skill-dir>/references/almost-yolo.md` (do not create external tracker issues unless the repository's own workflow rules require a linked issue before opening a PR).
 
 **STOP after presenting `AUDIT-REPORT.md`.** Do **not** create external tickets automatically.
 
