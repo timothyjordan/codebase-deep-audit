@@ -67,8 +67,8 @@ Determine and strictly enforce:
 - **Obey the rule strictly.** Never push or open PRs when forbidden.
 - Perform the highest permitted action instead:
   - Open **Draft PRs** if only draft PRs are allowed;
-  - Prepare clean, tested **local fix branches** (one per priority finding/cluster) if remote pushes or PRs are disallowed;
-  - Stop with a prioritized remediation plan if automated code edits are disallowed.
+  - Prepare clean, tested **local fix branches** (one per priority finding/cluster, marked `local_branch_ready`) if remote pushes or PRs are disallowed;
+  - If automated code edits are disallowed, build `<audit-dir>/almost-yolo-progress.json` with every confirmed item marked `deferred` (recording the governing rule in `notes`) and proceed directly to the Section 6.7 final briefing with a prioritized remediation plan.
 - Record the exact workflow rule that constrained PR creation and state it clearly in the final briefing.
 
 ### 6.3 Priority Queue, PR Grouping & Durable Progress Ledger
@@ -154,7 +154,7 @@ For every opened PR, do not declare it done at creation time—drive it to green
      - If valid: implement the fix, add/update tests, re-run local checks, push a follow-up commit (or follow the repo's squash/amend rules), and reply concisely to the thread noting the fix commit—using the Safe Free-Text Passing Rule (`--body-file` / `execFileSync` with `shell: false` / MCP).
      - If factually incorrect or out of scope: reply briefly with concrete code evidence explaining why no change was made—again using the Safe Free-Text Passing Rule.
 4. **Iterate until green:** Repeat until **all required CI checks pass** and **all actionable trusted review feedback is resolved**, then mark the item `pr_green` in `almost-yolo-progress.json`.
-5. **Circuit breaker (avoid infinite loops):** Cap automated fix cycles at **5 rounds per PR** (unless the user specifies otherwise). If a PR is blocked by an external constraint—missing CI secret, flaky third-party runner outage, required human approval, or ambiguous product trade-off—stop retrying that PR, mark it `blocked` with the exact blocker, and continue working through the remaining priority queue.
+5. **Circuit breaker (avoid infinite loops):** Cap automated fix cycles at **5 rounds per PR** (unless the user specifies otherwise). If a PR is still not green after reaching the round cap for **any** reason (persistent CI failure, unresolved review feedback, or recurring regressions)—or immediately upon hitting an external blocker (missing CI secret, flaky third-party runner outage, required human approval, or ambiguous product trade-off)—stop retrying that PR, mark its status `blocked` in `almost-yolo-progress.json` with the last failing check, open review thread, or external blocker recorded in `notes`, and continue working through the remaining priority queue.
 
 ### 6.6 Hard Safety Boundaries
 
