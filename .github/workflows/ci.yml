@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests & skill checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Run unit tests
+        run: node --test skills/codebase-deep-audit/scripts/*.test.mjs
+
+      - name: Check prescan.sh syntax
+        run: bash -n skills/codebase-deep-audit/scripts/prescan.sh
+
+      - name: Validate SKILL.md frontmatter
+        run: |
+          node -e '
+          const fs = require("node:fs");
+          const raw = fs.readFileSync("skills/codebase-deep-audit/SKILL.md", "utf8");
+          const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+          if (!m) throw new Error("Missing YAML frontmatter in SKILL.md");
+          const allowed = new Set(["name", "description", "license", "compatibility", "metadata", "allowed-tools"]);
+          const fields = {};
+          for (const line of m[1].split(/\r?\n/)) {
+            if (!line.trim() || /^\s/.test(line)) continue;
+            const idx = line.indexOf(":");
+            if (idx === -1) throw new Error(`Invalid frontmatter line: ${line}`);
+            const key = line.slice(0, idx).trim();
+            const val = line.slice(idx + 1).trim();
+            if (!allowed.has(key)) throw new Error(`Disallowed frontmatter field: ${key}`);
+            fields[key] = val;
+          }
+          if (fields.name !== "codebase-deep-audit") throw new Error(`Unexpected name: ${fields.name}`);
+          if (!fields.description || fields.description.length > 1024) throw new Error("Invalid description length");
+          if (fields.license !== "Apache-2.0") throw new Error(`Unexpected license: ${fields.license}`);
+          if (fields.compatibility && fields.compatibility.length > 500) throw new Error("Compatibility exceeds 500 chars");
+          console.log("SKILL.md frontmatter valid:", Object.keys(fields).join(", "));
+          '
