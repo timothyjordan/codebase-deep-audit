@@ -1,6 +1,8 @@
 ---
 name: codebase-deep-audit
 description: Orchestrate a multi-stage, multi-agent deep audit of an existing codebase across security, data storage, correctness, architecture, and spec truthfulness. Combines deterministic CLI pre-scans, installed third-party audit skills, coverage-led parallel hunting, fresh adversarial verification, and a human review gate before optionally filing clustered issues to any tracker—or autonomous audit-to-green-PRs remediation when explicitly invoked with 'almost-yolo' (/codebase-deep-audit almost-yolo).
+license: Apache-2.0
+compatibility: Requires bash, git, and Node.js 18+ for bundled pre-scan, validation, and rendering scripts. Optional CLI scanners (opengrep/semgrep, gitleaks, trivy, zizmor, jscpd, knip, vulture, ruff) are auto-detected.
 ---
 
 # Codebase Deep Audit (Multi-Stage, Multi-Agent Orchestrator)
