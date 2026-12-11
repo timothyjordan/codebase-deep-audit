@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "reporigVersion": "0.1.3",
+  "updatedAt": "2026-12-11T22:55:54.302Z",
+  "evaluatedUpgrades": [
+    "2026-11-13-decouple-testbotpro",
+    "2026-11-13-neutral-no-em-dashes",
+    "2026-11-13-universal-harnesses",
+    "signal:curated-skill:blader/humanizer",
+    "signal:curated-skill:cloudflare/security-audit-skill",
+    "signal:curated-skill:trailofbits/skills#appsec",
+    "signal:curated-skill:vercel-labs/agent-skills#writing-guidelines"
+  ],
+  "project": {
+    "name": "codebase-deep-audit",
+    "description": "Multi-stage, multi-agent Agent Skill for deep, evidence-backed codebase audits and optional autonomous green-PR remediation.",
+    "packageManager": "unknown",
+    "commands": {
+      "install": null,
+      "dev": null,
+      "build": null,
+      "lint": null,
+      "typecheck": null,
+      "testUnit": "node --test skills/codebase-deep-audit/scripts/*.test.mjs",
+      "testE2e": null
+    }
+  },
+  "harnesses": [],
+  "customHarnesses": [],
+  "claudeBridge": true,
+  "sdlc": {
+    "preset": "adversarial-zero-trust",
+    "intentPlanning": "spec-and-plan",
+    "verificationOracle": "adversarial-spec-oracle",
+    "e2eTool": "none",
+    "commitCadence": "per-task",
+    "pushCadence": "when-all-tasks-complete",
+    "prGate": "custom",
+    "prGateCustom": "Push feature branch when automated checks pass, open a PR with step-by-step verification instructions, monitor for roborev feedback, fix any issues, and notify the user with a plain-language summary when green.",
+    "mergeGate": "explicit-user-approval",
+    "issueCadence": "all-work",
+    "autonomy": {
+      "askFirst": [
+        "new-dependencies",
+        "existing-migrations-and-contracts",
+        "ci-and-deploy-configs",
+        "other-repositories"
+      ],
+      "never": [
+        "secrets-and-env-files",
+        "hand-edit-lockfiles-or-generated",
+        "weaken-spec-tests-without-triage",
+        "commit-or-force-push-main"
+      ],
+      "protectedPaths": []
+    },
+    "writingStyle": {
+      "plainEnglish": true,
+      "noEmDashes": false
+    }
+  },
+  "providers": {
+    "source": {
+      "id": "github",
+      "customName": null,
+      "notes": null
+    },
+    "issues": {
+      "id": "linear",
+      "customName": null,
+      "notes": null,
+      "projectHint": "codebase-deep-audit",
+      "includeCliFallback": true
+    },
+    "ci": {
+      "id": "github-actions",
+      "customName": null,
+      "notes": null
+    },
+    "specs": {
+      "id": "in-repo",
+      "customName": null,
+      "notes": null,
+      "specsDir": "docs/superpowers/specs",
+      "plansDir": "docs/superpowers/plans"
+    }
+  },
+  "skills": {
+    "packs": [
+      {
+        "source": "obra/superpowers",
+        "url": "https://github.com/obra/superpowers.git",
+        "kind": "spine",
+        "installedDirs": [
+          "brainstorming",
+          "diagnosing-superpowers",
+          "dispatching-parallel-agents",
+          "executing-plans",
+          "finishing-a-development-branch",
+          "receiving-code-review",
+          "requesting-code-review",
+          "subagent-driven-development",
+          "systematic-debugging",
+          "test-driven-development",
+          "using-git-worktrees",
+          "using-superpowers",
+          "verification-before-completion",
+          "writing-plans",
+          "writing-skills"
+        ],
+        "commitSha": "22f0b463e7a5e579904dd6211a520321035526f7",
+        "installedAt": "2026-12-11T22:55:54.042Z"
+      },
+      {
+        "source": "cloudflare/security-audit-skill",
+        "url": "https://github.com/cloudflare/security-audit-skill.git",
+        "kind": "verification",
+        "installedDirs": [
+          "security-audit"
+        ],
+        "commitSha": "b76cf16b6b6b9d386f37ca15dbc8b4d292c9a7f6",
+        "installedAt": "2026-12-11T22:55:54.042Z"
+      },
+      {
+        "source": "trailofbits/skills#appsec",
+        "url": "https://github.com/trailofbits/skills.git",
+        "kind": "verification",
+        "installedDirs": [
+          "codeql",
+          "differential-review",
+          "fp-check",
+          "property-based-testing",
+          "sarif-parsing",
+          "semgrep",
+          "sharp-edges",
+          "spec-to-code-compliance",
+          "supply-chain-risk-auditor"
+        ],
+        "commitSha": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
+        "installedAt": "2026-12-11T22:55:54.042Z"
+      },
+      {
+        "source": "blader/humanizer",
+        "url": "https://github.com/blader/humanizer.git",
+        "kind": "craft",
+        "installedDirs": [
+          "humanizer"
+        ],
+        "commitSha": "a32f24407364c74c812b43c15926d638bee1e072",
+        "installedAt": "2026-12-11T22:55:54.042Z"
+      },
+      {
+        "source": "vercel-labs/agent-skills#writing-guidelines",
+        "url": "https://github.com/vercel-labs/agent-skills.git",
+        "kind": "craft",
+        "installedDirs": [
+          "writing-guidelines"
+        ],
+        "commitSha": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+        "installedAt": "2026-12-11T22:55:54.042Z"
+      }
+    ],
+    "spinePrecedence": null
+  }
+}
