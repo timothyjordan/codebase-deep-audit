@@ -43,7 +43,7 @@ SOFTWARE.
 
 - **Source:** https://github.com/cloudflare/security-audit-skill
 - **Commit:** `b76cf16b6b6b9d386f37ca15dbc8b4d292c9a7f6`
-- **Vendored path:** `.agents/skills/security-audit`
+- **Vendored path:** `.agents/skills/security-audit` (also includes `.agents/skills/security-audit/LICENSE`)
 - **License:** MIT
 
 ```text
@@ -110,30 +110,12 @@ SOFTWARE.
 - **Source:** https://github.com/vercel-labs/agent-skills
 - **Commit:** `18e8440f8e9eebe072fe1617bf19af957e942a97`
 - **Vendored path:** `.agents/skills/writing-guidelines`
-- **License:** MIT (as declared in the upstream `README.md`)
+- **License:** MIT (upstream repository does not include a standalone `LICENSE` file at commit `18e8440f8e9eebe072fe1617bf19af957e942a97`; reproduced verbatim from upstream `README.md`)
 
-```text
-MIT License
+```markdown
+## License
 
-Copyright (c) Vercel, Inc.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+MIT
 ```
 
 ---
