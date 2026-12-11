@@ -1,0 +1,9 @@
+codebase-deep-audit
+Copyright 2026 Timothy Jordan
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full license text.
+
+This repository also includes third-party agent skills vendored under
+.agents/skills/ for development workflows. See THIRD_PARTY_NOTICES.md
+for their copyright notices and licenses.
